@@ -38,20 +38,29 @@ jobs:
         run: python packaging/make_icon.py
       - name: Мұғалім бағдарламасы (.exe)
         run: >
-          pyinstaller --noconfirm --clean --windowed --name synyp_teacher --icon packaging/synyp.ico
+          pyinstaller --noconfirm --clean --windowed --name synyp_teacher --icon packaging/synyp.ico --paths .
           --add-data "synyp/static;synyp/static" --hidden-import pystray._win32
           --distpath dist packaging/entry_teacher.py
       - name: Оқушы бағдарламасы (.exe)
         shell: pwsh
         run: |
           foreach ($n in "user", "sys", "setup") {
-            pyinstaller --noconfirm --clean --windowed --name "synyp_$n" --icon packaging/synyp.ico `
+            pyinstaller --noconfirm --clean --windowed --name "synyp_$n" --icon packaging/synyp.ico --paths . `
               --contents-directory "_$n" --distpath "build/stu_$n" "packaging/entry_$n.py"
             if ($LASTEXITCODE) { exit 1 }
           }
           New-Item -ItemType Directory -Force dist/synyp_student | Out-Null
           foreach ($n in "user", "sys", "setup") { Copy-Item "build/stu_$n/synyp_$n/*" dist/synyp_student -Recurse -Force }
           Get-ChildItem dist/synyp_student | Select-Object Name
+      - name: .exe файлдарын тексеру (модульдер ішінде бар ма)
+        shell: pwsh
+        run: |
+          $exes = @("dist/synyp_teacher/synyp_teacher.exe") + ("user", "sys", "setup" | ForEach-Object { "dist/synyp_student/synyp_$_.exe" })
+          foreach ($e in $exes) {
+            $p = Start-Process -FilePath $e -ArgumentList "--selftest" -Wait -PassThru
+            Write-Host "$e -> $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { exit 1 }
+          }
       - name: Inno Setup
         shell: pwsh
         run: |
