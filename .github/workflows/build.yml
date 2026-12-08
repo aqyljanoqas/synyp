@@ -33,7 +33,7 @@ jobs:
       - name: Кітапханалар
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Тесттер (Windows)
-        run: python -m pytest -q
+        run: python -m pytest -q -rs
       - name: Белгіше
         run: python packaging/make_icon.py
       - name: Мұғалім бағдарламасы (.exe)

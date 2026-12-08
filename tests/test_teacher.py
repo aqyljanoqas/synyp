@@ -135,3 +135,36 @@ async def test_server_serves_console_and_announces(tmp_path):
             t.cancel()
         await runner.cleanup()
         rx.close()
+
+
+def _tk_or_skip():
+    tk = pytest.importorskip("tkinter")
+    try:
+        tk.Tk().destroy()
+    except tk.TclError:
+        pytest.skip("экран жоқ")
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_settings_dialog_builds(tmp_path, configured):
+    """Баптау терезесі қатесіз құрылуы керек (бірінші ашылу және кейінгі баптау)."""
+    _tk_or_skip()
+    from synyp_teacher.app import settings_dialog
+    s = TeacherSettings(str(tmp_path))
+    if configured:
+        s.configure("Каб-1", "құпиясөз1", "Мектеп")
+    assert settings_dialog(s, show=False) is None
+
+
+def test_tray_icon_builds():
+    """Сағат қасындағы белгіше мен мәзір құрылады (Windows-та тексеріледі)."""
+    import sys
+    if sys.platform != "win32":
+        pytest.skip("тек Windows")
+    import pystray
+
+    from synyp_teacher.app import tray_image
+    icon = pystray.Icon("synyp-test", tray_image(), "Сынып", menu=pystray.Menu(
+        pystray.MenuItem("Пультті ашу", lambda i, it: None, default=True),
+        pystray.MenuItem("Шығу", lambda i, it: None)))
+    assert icon.menu is not None

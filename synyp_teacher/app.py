@@ -93,7 +93,7 @@ def tray_image():
 
 
 # ---------------- терезелер ----------------
-def settings_dialog(settings: TeacherSettings) -> bool | None:
+def settings_dialog(settings: TeacherSettings, show: bool = True) -> bool | None:
     """Баптау терезесі. Сақталса — кілттің өзгергенін (True/False), болдырмаса — None қайтарады."""
     import tkinter as tk
     from tkinter import filedialog, messagebox
@@ -125,7 +125,10 @@ def settings_dialog(settings: TeacherSettings) -> bool | None:
         e.grid(row=i, column=1, padx=14, pady=4)
         fields[key] = e
     logo = {"path": ""}
-    logo_lbl = tk.Label(root, fg="#555", text="таңдалмаған" if not os.path.exists(settings.logo_path) else "бар")
+    tk.Label(root, text="Логотип (міндетті емес)").grid(row=6, column=0, **pad)
+    fr = tk.Frame(root)
+    fr.grid(row=6, column=1, padx=14, pady=4, sticky="w")
+    logo_lbl = tk.Label(fr, fg="#555", text="таңдалмаған" if not os.path.exists(settings.logo_path) else "бар")
 
     def pick():
         p = filedialog.askopenfilename(title="Мектеп логотипі",
@@ -134,9 +137,6 @@ def settings_dialog(settings: TeacherSettings) -> bool | None:
             logo["path"] = p
             logo_lbl.config(text=os.path.basename(p))
 
-    tk.Label(root, text="Логотип (міндетті емес)").grid(row=6, column=0, **pad)
-    fr = tk.Frame(root)
-    fr.grid(row=6, column=1, padx=14, pady=4, sticky="w")
     tk.Button(fr, text="Таңдау…", command=pick).pack(side="left")
     logo_lbl.pack(side="left", padx=8)
 
@@ -155,6 +155,10 @@ def settings_dialog(settings: TeacherSettings) -> bool | None:
     tk.Button(btns, text="Сақтау", width=12, command=save, bg="#2563eb", fg="white").pack(side="right")
     fields["school" if first else "pw1"].focus_set()
     root.bind("<Return>", lambda e: save())
+    if not show:  # тест: терезе құрылады, бірақ күтпейміз
+        root.update_idletasks()
+        root.destroy()
+        return None
     root.mainloop()
     return result["v"]
 
