@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сынып — мұғалім пульті</title>
+<style>
+  :root { --bg:#0a1730; --panel:#0f2244; --tile:#10284f; --line:#1f3b6b; --ink:#e8f0ff; --muted:#8fa6c8;
+          --green:#22c55e; --green-d:#15803d; --red:#ef4444; --red-d:#b91c1c; --blue:#2563eb; --blue-d:#1d4ed8;
+          --amber:#b7791f; --amber-d:#975a16; --yellow:#fec50c; }
+  * { box-sizing: border-box; }
+  html, body { background: var(--bg); }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink); }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 600; color: #fff; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+  .hidden { display: none !important; }
+  /* кіру */
+  #login { max-width: 380px; margin: 12vh auto; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 28px; }
+  #login h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: .04em; display: flex; align-items: center; gap: 10px; }
+  #login p { margin: 0 0 18px; color: var(--muted); }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px; }
+  input, select, textarea { width: 100%; font: inherit; padding: 11px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: #0b1c3a; color: var(--ink); }
+  .primary { background: var(--blue); width: 100%; margin-top: 18px; }
+  .primary:hover { background: var(--blue-d); }
+  .err { color: #fca5a5; min-height: 22px; margin-top: 10px; font-size: 14px; }
+  /* жоғарғы панель */
+  header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  header h1 { font-size: 20px; margin: 0 8px 0 0; letter-spacing: .08em; display: flex; align-items: center; gap: 8px; }
+  .logo { width: 30px; height: 30px; color: var(--green); }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab { background: #16305c; color: var(--muted); padding: 7px 12px; }
+  .tab[aria-pressed="true"] { background: var(--blue); color: #fff; }
+  .stat { color: var(--muted); font-size: 14px; margin-left: auto; }
+  .stat b { color: var(--green); }
+  .linkbtn { background: none; color: #93c5fd; padding: 4px 6px; }
+  /* тор */
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; padding: 16px 16px 190px; }
+  .icons #grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .pc { position: relative; background: var(--tile); border-radius: 12px; border: 2px solid #334a6e; overflow: hidden; transition: border-color .15s, box-shadow .15s; }
+  .pc.on { border-color: var(--green); box-shadow: 0 0 0 1px rgba(34,197,94,.25), 0 0 14px rgba(34,197,94,.18); }
+  .pc.locked { border-color: var(--red); box-shadow: 0 0 14px rgba(239,68,68,.25); }
+  .pc.off { opacity: .55; }
+  .pc.selected { outline: 3px solid var(--yellow); outline-offset: 2px; }
+  .pc .chip { position: absolute; top: 7px; left: 8px; z-index: 2; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(6,20,40,.75); color: var(--muted); }
+  .pc.on .chip { color: #4ade80; }
+  .pc.locked .chip { color: #fca5a5; }
+  .pc .check { position: absolute; top: 6px; right: 6px; z-index: 2; width: 22px; height: 22px; accent-color: var(--yellow); }
+  .pc .shot { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16/10; background: #08142a; padding: 0; border-radius: 0; }
+  .pc .shot img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .pc .mon { width: 46%; max-width: 90px; color: #64748b; }
+  .pc.on .mon { color: var(--green); }
+  .pc.locked .mon { color: var(--red); }
+  .icons .pc .shot img { display: none; }
+  .pc .shot img:not([src]), .pc .shot img[src=""] { display: none; }
+  .pc .shot img[src]:not([src=""]) + .mon { display: none; }
+  .icons .pc .shot img + .mon { display: block !important; }
+  .pc .info { padding: 8px 10px 10px; text-align: center; }
+  .pc .name { font-weight: 800; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc .ip { color: var(--muted); font-size: 12px; }
+  .pc .title { color: #b6c6e3; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; min-height: 16px; }
+  .empty { padding: 40px; color: var(--muted); text-align: center; grid-column: 1 / -1; }
+  /* төменгі команда панелі */
+  .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: rgba(10,23,48,.96); border-top: 1px solid var(--line); padding: 10px 14px 12px; backdrop-filter: blur(6px); }
+  .dock .sel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+  .dock .sel .grow { flex: 1; }
+  .cmds { display: flex; flex-wrap: wrap; gap: 8px; }
+  .c-green { background: var(--green-d); } .c-green:hover { background: #166534; }
+  .c-red { background: var(--red-d); } .c-red:hover { background: #991b1b; }
+  .c-blue { background: var(--blue); } .c-blue:hover { background: var(--blue-d); }
+  .c-amber { background: var(--amber); } .c-amber:hover { background: var(--amber-d); }
+  .c-amber[aria-pressed="true"] { background: var(--red-d); }
+  .cmds button { display: inline-flex; align-items: center; gap: 6px; }
+  /* терезелер */
+  dialog { border: 1px solid var(--line); border-radius: 16px; padding: 22px; width: min(520px, 92vw); background: var(--panel); color: var(--ink); }
+  dialog::backdrop { background: rgba(2,8,20,.7); }
+  dialog h2 { margin: 0 0 10px; font-size: 20px; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
+  .ghost { background: #1e3560; color: var(--ink); }
+  #liveDlg { width: min(1300px, 96vw); }
+  #liveImg { width: 100%; background: #08142a; border-radius: 10px; min-height: 200px; display: block; user-select: none; -webkit-user-drag: none; }
+  #liveDlg.ctl #liveImg { cursor: crosshair; touch-action: none; outline: 3px solid var(--yellow); }
+  #ctlBtn[aria-pressed="true"] { background: var(--yellow); color: #0a1730; }
+  .ctlhint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  textarea { min-height: 110px; }
+  #toast { position: fixed; bottom: 150px; left: 50%; transform: translateX(-50%); background: #f8fafc; color: #0a1730; padding: 12px 18px; border-radius: 12px; font-weight: 700; z-index: 20; }
+  .icons .pc .shot { padding-top: 24px; }
+  @media (max-width: 600px) {
+    #grid, .icons #grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 10px 10px 130px; }
+    header { padding: 8px 10px; gap: 6px; }
+    header h1 { font-size: 17px; }
+    .stat { margin-left: 0; width: 100%; order: 5; }
+    .pc .chip { font-size: 11px; padding: 1px 6px; }
+    .pc .title { display: none; }
+    .dock { padding: 8px 10px 10px; }
+    .dock .sel { margin-bottom: 6px; font-size: 13px; }
+    .cmds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+    .cmds button { flex: 0 0 auto; padding: 9px 12px; font-size: 14px; }
+    #toast { bottom: 120px; }
+  }
+</style>
+</head>
+<body>
+
+<section id="login" class="hidden" aria-labelledby="lh">
+  <h1 id="lh"><svg class="logo" viewBox="0 0 64 56" fill="none" aria-hidden="true"><rect x="3" y="3" width="58" height="38" rx="4" fill="currentColor" opacity=".9"/><rect x="9" y="9" width="46" height="26" rx="2" fill="#08142a" opacity=".35"/><rect x="26" y="41" width="12" height="7" fill="currentColor"/><rect x="16" y="48" width="32" height="5" rx="2" fill="currentColor"/></svg>СЫНЫП</h1>
+  <p>Компьютер сыныбын басқару пульті</p>
+  <form id="loginForm">
+    <label for="room">Кабинет</label>
+    <select id="room">
+      <option value="1">1-кабинет</option><option value="2">2-кабинет</option>
+      <option value="3">3-кабинет</option><option value="4">4-кабинет</option>
+    </select>
+    <label for="pw">Құпиясөз</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <button class="primary" type="submit">Кіру</button>
+    <div class="err" id="loginErr" role="alert"></div>
+  </form>
+</section>
+
+<div id="app" class="hidden">
+  <header>
+    <h1><svg class="logo" viewBox="0 0 64 56" fill="none" aria-hidden="true"><rect x="3" y="3" width="58" height="38" rx="4" fill="currentColor" opacity=".9"/><rect x="9" y="9" width="46" height="26" rx="2" fill="#08142a" opacity=".35"/><rect x="26" y="41" width="12" height="7" fill="currentColor"/><rect x="16" y="48" width="32" height="5" rx="2" fill="currentColor"/></svg>СЫНЫП</h1>
+    <nav class="tabs" id="tabs" aria-label="Кабинеттер"></nav>
+    <span class="stat" id="stat" aria-live="polite"></span>
+    <button class="linkbtn" id="viewBtn" type="button">Белгішелер</button>
+    <button class="linkbtn" id="logout" type="button">Шығу</button>
+  </header>
+  <main id="grid" aria-live="off"></main>
+  <div class="dock" role="toolbar" aria-label="Командалар">
+    <div class="sel">
+      <span id="selInfo"></span><span class="grow"></span>
+      <button class="linkbtn" id="selAll" type="button">Бәрін белгілеу</button>
+      <button class="linkbtn" id="selNone" type="button">Белгіні алу</button>
+    </div>
+    <div class="cmds">
+      <button class="c-red" data-act="lock" type="button">🔒 Бұғаттау</button>
+      <button class="c-green" data-act="unlock" type="button">🔓 Ашу</button>
+      <button class="c-blue" data-act="msg" type="button">💬 Хабарлама</button>
+      <button class="c-blue" data-act="open" type="button">🌐 Сілтеме жіберу</button>
+      <button class="c-blue" data-act="close" type="button">✖ Браузер мен ойындарды жабу</button>
+      <button class="c-amber" id="blockBtn" data-act="block" aria-pressed="false" type="button">🚫 Ойын мен сайттарды жабу</button>
+      <button class="c-green" data-act="wake" type="button">⚡ Қосу</button>
+      <button class="c-blue" data-act="logoff" type="button">↩ Жүйеден шығу</button>
+      <button class="c-blue" data-act="restart" type="button">🔄 Қайта қосу</button>
+      <button class="c-red" data-act="shutdown" type="button">⏻ Өшіру</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="askDlg">
+  <form method="dialog" id="askForm">
+    <h2 id="askTitle"></h2>
+    <label for="askInput" id="askLabel"></label>
+    <textarea id="askInput" maxlength="500"></textarea>
+    <div class="row">
+      <button class="ghost" value="cancel" type="submit" formnovalidate>Бас тарту</button>
+      <button class="primary" style="width:auto;margin:0" value="ok" type="submit">Жіберу</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirmDlg">
+  <form method="dialog">
+    <h2 id="confirmText"></h2>
+    <div class="row">
+      <button class="ghost" value="cancel">Жоқ</button>
+      <button class="c-red" value="ok">Иә</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="liveDlg" aria-labelledby="liveTitle">
+  <h2 id="liveTitle"></h2>
+  <img id="liveImg" alt="Оқушы экраны" draggable="false">
+  <p class="ctlhint hidden" id="ctlHint">Басқару қосулы: тінтуір мен пернетақта оқушы компьютеріне жіберіледі. Тоқтату үшін сары батырманы басыңыз.</p>
+  <div class="row">
+    <button class="c-blue" id="ctlBtn" aria-pressed="false" type="button">🖱 Басқару</button>
+    <button class="c-red" data-one="lock" type="button">🔒 Бұғаттау</button>
+    <button class="c-green" data-one="unlock" type="button">🔓 Ашу</button>
+    <button class="c-blue" data-one="msg" type="button">💬 Хабарлама</button>
+    <button class="c-blue" data-one="open" type="button">🌐 Сілтеме</button>
+    <button class="c-blue" data-one="close" type="button">✖ Браузерді жабу</button>
+    <button class="c-blue" data-one="restart" type="button">🔄 Қайта қосу</button>
+    <button class="c-red" data-one="shutdown" type="button">⏻ Өшіру</button>
+    <button class="ghost" id="liveClose" type="button">Жабу</button>
+  </div>
+</dialog>
+
+<div id="toast" class="hidden" role="status"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let me = null, room = null, ws = null, pcs = [], blockOn = false, liveHost = null;
+const selected = new Set();
+const urls = {};           // host → соңғы суреттің objectURL
+const NAMES = { lock: "Бұғаттау", unlock: "Ашу", msg: "Хабарлама", open: "Сілтеме", block: "Ойын/сайт", wake: "Қосу", restart: "Қайта қосу", shutdown: "Өшіру", close: "Браузер мен ойындар жабылды", logoff: "Жүйеден шығу" };
+const MON = `<svg class="mon" viewBox="0 0 64 56" fill="none" aria-hidden="true"><rect x="3" y="3" width="58" height="38" rx="4" fill="currentColor" opacity=".9"/><rect x="9" y="9" width="46" height="26" rx="2" fill="#08142a" opacity=".35"/><rect x="26" y="41" width="12" height="7" fill="currentColor"/><rect x="16" y="48" width="32" height="5" rx="2" fill="currentColor"/></svg>`;
+
+function toast(text) {
+  const t = $("toast"); t.textContent = text; t.classList.remove("hidden");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), 2800);
+}
+
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json" },
+                                body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+  return { ok: r.ok, data: await r.json().catch(() => ({})) };
+}
+
+async function start() {
+  const r = await api("/api/me");
+  if (r.ok) { me = r.data; showApp(); } else { $("login").classList.remove("hidden"); $("pw").focus(); }
+}
+
+$("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("loginErr").textContent = "";
+  const r = await api("/api/login", { room: $("room").value, password: $("pw").value });
+  if (!r.ok) { $("loginErr").textContent = r.data.error || "Кіру мүмкін болмады"; return; }
+  me = r.data; $("pw").value = ""; $("login").classList.add("hidden"); showApp();
+});
+
+$("logout").onclick = async () => { await api("/api/logout", {}); location.reload(); };
+
+function showApp() {
+  $("app").classList.remove("hidden");
+  const tabs = $("tabs"); tabs.innerHTML = "";
+  for (const r of me.rooms) {
+    const b = document.createElement("button");
+    b.className = "tab"; b.type = "button"; b.textContent = r.name; b.dataset.room = r.id;
+    b.onclick = () => watch(r.id);
+    tabs.appendChild(b);
+  }
+  const saved = localStorage.getItem("synyp_room");
+  watch(me.rooms.some(r => r.id === saved) ? saved : me.rooms[0].id);
+  connect();
+}
+
+function watch(r) {
+  room = r; selected.clear(); pcs = [];
+  try { localStorage.setItem("synyp_room", r); } catch (e) {}
+  for (const b of document.querySelectorAll(".tab")) b.setAttribute("aria-pressed", String(b.dataset.room === r));
+  render();
+  send({ t: "watch", room: r });
+}
+
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+function connect() {
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/console");
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => { if (room) send({ t: "watch", room }); if (liveHost) send({ t: "live", host: liveHost, on: true }); };
+  ws.onclose = (e) => {
+    if (e.code === 4001) { location.reload(); return; }
+    $("stat").textContent = "Байланыс үзілді, қайта қосылуда…";
+    setTimeout(connect, 2000);
+  };
+  ws.onmessage = (e) => {
+    if (typeof e.data !== "string") return frame(new Uint8Array(e.data));
+    const d = JSON.parse(e.data);
+    if (d.t === "pcs" && d.room === room) { pcs = d.list; blockOn = d.block; render(); }
+    if (d.t === "done") toast(d.action === "wake"
+      ? `Қосу сигналы жіберілді: ${d.count} компьютер` : `${NAMES[d.action] || d.action}: ${d.count} компьютер`);
+  };
+}
+
+function frame(b) {
+  const kind = b[0], n = b[1];
+  const host = new TextDecoder().decode(b.slice(2, 2 + n));
+  const url = URL.createObjectURL(new Blob([b.slice(2 + n)], { type: "image/jpeg" }));
+  if (kind === 2 && host === liveHost) {
+    const img = $("liveImg"); const old = img.src; img.src = url; if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+    return;
+  }
+  if (kind !== 1) { URL.revokeObjectURL(url); return; }
+  if (urls[host]) URL.revokeObjectURL(urls[host]);
+  urls[host] = url;
+  const img = document.querySelector(`img[data-host="${CSS.escape(host)}"]`);
+  if (img) img.src = url;
+}
+
+function render() {
+  const g = $("grid"); g.innerHTML = "";
+  const online = pcs.filter(p => p.online).length, locked = pcs.filter(p => p.locked).length;
+  $("stat").innerHTML = pcs.length ? `Қосулы: <b>${online}</b> / ${pcs.length}` + (locked ? ` · бұғатталған: ${locked}` : "") : "";
+  $("blockBtn").setAttribute("aria-pressed", String(blockOn));
+  $("blockBtn").textContent = blockOn ? "✅ Ойын мен сайттарды ашу" : "🚫 Ойын мен сайттарды жабу";
+  $("selInfo").textContent = selected.size ? `Таңдалды: ${selected.size} компьютер` : "Команда барлық компьютерге";
+  if (!pcs.length) {
+    g.innerHTML = '<p class="empty">Бұл кабинетте әлі компьютер жоқ. Оқушы компьютерлеріне «Сынып» бағдарламасын орнатыңыз.</p>';
+    return;
+  }
+  for (const p of pcs) {
+    const card = document.createElement("article");
+    const state = p.locked ? "locked" : p.online ? "on" : "off";
+    card.className = `pc ${state}` + (selected.has(p.host) ? " selected" : "");
+    card.innerHTML = `
+      <span class="chip">${p.locked ? "● Бұғатталған" : p.online ? "● Қосулы" : "○ Өшулі"}</span>
+      <input class="check" type="checkbox" ${selected.has(p.host) ? "checked" : ""}>
+      <button class="shot" type="button"><img alt="">${MON}</button>
+      <div class="info"><div class="name"></div><div class="ip"></div><div class="title"></div></div>`;
+    card.querySelector(".check").setAttribute("aria-label", `${p.host} таңдау`);
+    card.querySelector(".shot").setAttribute("aria-label", `${p.host} экранын үлкейту`);
+    card.querySelector("img").dataset.host = p.host;
+    card.querySelector(".name").textContent = p.host;
+    card.querySelector(".ip").textContent = p.ip || "";
+    card.querySelector(".title").textContent = p.online ? (p.title || "") : "";
+    card.querySelector(".title").title = p.title || "";
+    if (p.online && urls[p.host]) card.querySelector("img").src = urls[p.host];
+    card.querySelector(".check").onchange = (e) => { e.target.checked ? selected.add(p.host) : selected.delete(p.host); render(); };
+    card.querySelector(".shot").onclick = () => p.online && openLive(p.host);
+    g.appendChild(card);
+  }
+}
+
+function setView(v) {
+  document.body.classList.toggle("icons", v === "icons");
+  $("viewBtn").textContent = v === "icons" ? "Экрандар" : "Белгішелер";
+  try { localStorage.setItem("synyp_view", v); } catch (e) {}
+}
+$("viewBtn").onclick = () => setView(document.body.classList.contains("icons") ? "screens" : "icons");
+try { setView(localStorage.getItem("synyp_view") || "screens"); } catch (e) { setView("screens"); }
+
+$("selAll").onclick = () => { pcs.forEach(p => selected.add(p.host)); render(); };
+$("selNone").onclick = () => { selected.clear(); render(); };
+
+function ask(title, label, value = "") {
+  return new Promise((res) => {
+    $("askTitle").textContent = title; $("askLabel").textContent = label; $("askInput").value = value;
+    const d = $("askDlg");
+    d.onclose = () => res(d.returnValue === "ok" ? $("askInput").value.trim() : null);
+    d.showModal(); $("askInput").focus();
+  });
+}
+function confirmAsk(text) {
+  return new Promise((res) => {
+    $("confirmText").textContent = text;
+    const d = $("confirmDlg"); d.onclose = () => res(d.returnValue === "ok"); d.showModal();
+  });
+}
+
+async function run(action, hosts) {
+  const who = hosts ? `${hosts.length} компьютер` : "барлық компьютер";
+  const msg = { t: "cmd", room, action, hosts };
+  if (action === "msg") {
+    const text = await ask("Хабарлама", `Кімге: ${who}`); if (!text) return; msg.text = text;
+  } else if (action === "open") {
+    let url = await ask("Сілтеме жіберу", `Сілтеме ${who} браузерінде ашылады`, "https://"); if (!url || url === "https://") return;
+    if (!/^https?:\/\//i.test(url)) url = "https://" + url; msg.url = url;
+  } else if (action === "lock") {
+    msg.text = "Назар аударыңыз! Мұғалімді тыңдаңыз.";
+  } else if (action === "block") {
+    msg.on = !blockOn; msg.hosts = null;
+  } else if (action === "shutdown" || action === "restart" || action === "logoff") {
+    const q = { shutdown: "өшірілсін бе", restart: "қайта қосылсын ба", logoff: "жүйеден шығарылсын ба (сақталмаған жұмыс жоғалады)" };
+    if (!(await confirmAsk(`${who} ${q[action]}?`))) return;
+  }
+  send(msg);
+}
+
+for (const b of document.querySelectorAll("[data-act]"))
+  b.onclick = () => run(b.dataset.act, selected.size ? [...selected] : null);
+
+function openLive(host) {
+  liveHost = host; $("liveTitle").textContent = host;
+  $("liveImg").src = urls[host] || "";
+  send({ t: "live", host, on: true });
+  $("liveDlg").showModal();
+}
+$("liveDlg").addEventListener("close", () => { setControl(false); if (liveHost) send({ t: "live", host: liveHost, on: false }); liveHost = null; });
+
+// ---------------- экранды басқару ----------------
+let control = false, lastMove = 0;
+function setControl(on) {
+  control = on;
+  $("liveDlg").classList.toggle("ctl", on);
+  $("ctlBtn").setAttribute("aria-pressed", String(on));
+  $("ctlBtn").textContent = on ? "🖱 Басқаруды тоқтату" : "🖱 Басқару";
+  $("ctlHint").classList.toggle("hidden", !on);
+}
+$("ctlBtn").onclick = () => setControl(!control);
+function input(ev) { if (control && liveHost) send({ t: "input", host: liveHost, ev }); }
+function pos(e) {
+  const r = $("liveImg").getBoundingClientRect();
+  return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+}
+const BTN = ["left", "middle", "right"];
+const img = $("liveImg");
+img.addEventListener("pointermove", (e) => {
+  if (!control) return; const now = performance.now(); if (now - lastMove < 40) return; lastMove = now;
+  input({ k: "move", ...pos(e) });
+});
+img.addEventListener("pointerdown", (e) => { if (!control) return; e.preventDefault(); img.setPointerCapture(e.pointerId); input({ k: "down", b: BTN[e.button] || "left", ...pos(e) }); });
+img.addEventListener("pointerup", (e) => { if (!control) return; e.preventDefault(); input({ k: "up", b: BTN[e.button] || "left", ...pos(e) }); });
+img.addEventListener("contextmenu", (e) => { if (control) e.preventDefault(); });
+img.addEventListener("wheel", (e) => { if (!control) return; e.preventDefault(); input({ k: "wheel", d: e.deltaY > 0 ? -1 : 1 }); }, { passive: false });
+const VK = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, Delete: 46, Insert: 45, Home: 36, End: 35, PageUp: 33, PageDown: 34,
+             ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, " ": 32 };
+for (let i = 1; i <= 12; i++) VK["F" + i] = 111 + i;
+function vkOf(e) {
+  if (VK[e.key]) return VK[e.key];
+  if (/^Key[A-Z]$/.test(e.code)) return e.code.charCodeAt(3);
+  if (/^Digit[0-9]$/.test(e.code)) return e.code.charCodeAt(5);
+  return 0;
+}
+document.addEventListener("keydown", (e) => {
+  if (!control || !$("liveDlg").open || ["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+  e.preventDefault();
+  const mods = [e.ctrlKey && "ctrl", e.altKey && "alt", e.metaKey && "win"].filter(Boolean);
+  if (e.key.length === 1 && !mods.length) return input({ k: "text", s: e.key });
+  const vk = vkOf(e); if (!vk) return;
+  if (e.shiftKey) mods.push("shift");
+  input({ k: "key", vk, mods });
+});
+$("liveDlg").addEventListener("cancel", (e) => { if (control) e.preventDefault(); });
+$("liveClose").onclick = () => $("liveDlg").close();
+for (const b of document.querySelectorAll("[data-one]"))
+  b.onclick = () => liveHost && run(b.dataset.one, [liveHost]);
+
+start();
+</script>
+</body>
+</html>
