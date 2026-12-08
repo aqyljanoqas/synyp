@@ -1,0 +1,76 @@
+name: Орнатқыштарды жинау
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    env:
+      VERSION: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Кітапханалар
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Тесттер (Windows)
+        run: python -m pytest -q
+      - name: Белгіше
+        run: python packaging/make_icon.py
+      - name: Мұғалім бағдарламасы (.exe)
+        run: >
+          pyinstaller --noconfirm --clean --windowed --name synyp_teacher --icon packaging/synyp.ico
+          --add-data "synyp/static;synyp/static" --hidden-import pystray._win32
+          --distpath dist packaging/entry_teacher.py
+      - name: Оқушы бағдарламасы (.exe)
+        shell: pwsh
+        run: |
+          foreach ($n in "user", "sys", "setup") {
+            pyinstaller --noconfirm --clean --windowed --name "synyp_$n" --icon packaging/synyp.ico `
+              --contents-directory "_$n" --distpath "build/stu_$n" "packaging/entry_$n.py"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          New-Item -ItemType Directory -Force dist/synyp_student | Out-Null
+          foreach ($n in "user", "sys", "setup") { Copy-Item "build/stu_$n/synyp_$n/*" dist/synyp_student -Recurse -Force }
+          Get-ChildItem dist/synyp_student | Select-Object Name
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=$env:VERSION" packaging/teacher.iss; if ($LASTEXITCODE) { exit 1 }
+          & $iscc "/DAppVersion=$env:VERSION" packaging/student.iss; if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem dist/*.exe | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synyp-${{ env.VERSION }}
+          path: dist/Synyp-*.exe
+      - name: Release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: Сынып ${{ env.VERSION }}
+          body: |
+            **Synyp-Mugalim-Setup** — мұғалім компьютеріне (бір рет).
+            **Synyp-Oqushy-Setup** — әр оқушы компьютеріне; мұғалім бағдарламасындағы кабинет атауы мен құпиясөзі сұралады.
+          files: dist/Synyp-*.exe
