@@ -23,6 +23,7 @@ jobs:
   windows:
     needs: test
     runs-on: windows-latest
+    timeout-minutes: 25
     env:
       VERSION: 1.0.${{ github.run_number }}
     steps:
@@ -33,7 +34,7 @@ jobs:
       - name: Кітапханалар
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Тесттер (Windows)
-        run: python -m pytest -q -rs
+        run: python -m pytest -q -rs --timeout=120
       - name: Белгіше
         run: python packaging/make_icon.py
       - name: Мұғалім бағдарламасы (.exe)
