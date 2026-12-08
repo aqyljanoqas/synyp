@@ -93,7 +93,7 @@ def tray_image():
 
 
 # ---------------- терезелер ----------------
-def settings_dialog(settings: TeacherSettings, show: bool = True) -> bool | None:
+def settings_dialog(settings: TeacherSettings, wait: bool = True) -> bool | None:
     """Баптау терезесі. Сақталса — кілттің өзгергенін (True/False), болдырмаса — None қайтарады."""
     import tkinter as tk
     from tkinter import filedialog, messagebox
@@ -155,7 +155,7 @@ def settings_dialog(settings: TeacherSettings, show: bool = True) -> bool | None
     tk.Button(btns, text="Сақтау", width=12, command=save, bg="#2563eb", fg="white").pack(side="right")
     fields["school" if first else "pw1"].focus_set()
     root.bind("<Return>", lambda e: save())
-    if not show:  # тест: виджеттер құрылады (орналасу қателері осында шығады), бірақ терезе көрсетілмейді
+    if not wait:  # тест: виджеттер құрылады (орналасу қателері осында шығады), бірақ терезе көрсетілмейді
         root.destroy()
         return None
     root.mainloop()

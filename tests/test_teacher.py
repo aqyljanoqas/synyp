@@ -153,7 +153,7 @@ def test_settings_dialog_builds(tmp_path, configured):
     s = TeacherSettings(str(tmp_path))
     if configured:
         s.configure("Каб-1", "құпиясөз1", "Мектеп")
-    assert settings_dialog(s, show=False) is None
+    assert settings_dialog(s, wait=False) is None
 
 
 def test_tray_icon_builds():
