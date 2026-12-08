@@ -12,17 +12,23 @@ import logging
 import os
 import re
 import secrets
-from urllib.parse import urlparse
+import tempfile
+import time
+from datetime import datetime
+from urllib.parse import unquote, urlparse
 
 from aiohttp import WSMsgType, web
 
 from synyp import wol
-from synyp.auth import agent_proof, hub_proof, new_nonce, same
+from synyp.auth import agent_proof, hub_proof, new_nonce, same, sign
+from synyp.files import safe_extract
 
 log = logging.getLogger(__name__)
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 COOKIE = "synyp"
 MAX_TEXT = 500
+MAX_SEND = 100 * 1024 * 1024
+MAX_COLLECT = 210 * 1024 * 1024
 BROWSERS = ["chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "browser.exe", "brave.exe", "iexplore.exe"]
 
 
@@ -61,9 +67,13 @@ def clean_input(ev) -> dict | None:
 
 class Hub:
     def __init__(self, store, token: str, admin_password: str = "", wake=wol.wake, local_trust: bool = False,
-                 brand=None):
+                 brand=None, collect_dir: str = ""):
         self.store, self.token, self.admin, self.wake = store, token, admin_password, wake
         self.local_trust = local_trust  # мұғалім компьютерінің өзінен (127.0.0.1) құпиясөзсіз кіру
+        self.collect_dir = collect_dir or os.path.join(tempfile.gettempdir(), "synyp-collect")
+        self.outbox: dict[str, dict] = {}       # мұғалім жіберген файлдар
+        self.collections: dict[str, dict] = {}  # жұмыс жинау сеанстары
+        self.last_collect = ""
         self.brand = brand or (lambda: {"school": "", "room": "", "logo_path": ""})
         self.agents: dict[str, dict] = {}     # host → {"room", "user", "sys", "locked", "title", "thumbs"}
         self.consoles: dict[web.WebSocketResponse, dict] = {}  # ws → {"rooms", "watch", "live"}
@@ -162,6 +172,13 @@ class Hub:
         elif action == "logoff":
             for h in targets:
                 n += await self._send(self._agent(h)["user"], {"t": "power", "action": "logoff"})
+        elif action == "collect":
+            cid = secrets.token_hex(8)
+            folder = os.path.join(self.collect_dir, datetime.now().strftime("%Y-%m-%d %H-%M-%S"))
+            self.collections[cid] = {"room": room, "dir": folder}
+            self.last_collect = folder
+            for h in targets:
+                n += await self._send(self._agent(h)["user"], {"t": "collect", "id": cid, "path": f"/collect/{cid}"})
         elif action == "wake":
             pcs = [p for p in self.store.pcs_in(room) if p["host"] in targets]
             n = self.wake(pcs)
@@ -220,7 +237,9 @@ class Hub:
                     await self._frame(host, room, msg.data)
                 elif msg.type == WSMsgType.TEXT:
                     d = json.loads(msg.data)
-                    if d.get("t") == "state":
+                    if d.get("t") == "got" and str(d.get("id")) in self.outbox:
+                        await self._to_room(room, {"t": "file_got", "id": str(d["id"]), "host": host})
+                    elif d.get("t") == "state":
                         a["locked"] = bool(d.get("locked", a["locked"]))
                         a["title"] = str(d.get("title", ""))[:120]
                         await self._push_pcs(room)
@@ -235,6 +254,87 @@ class Hub:
                         a["thumbs"] = a["locked"] = False
                     await self._push_pcs(room)
         return ws
+
+    async def _to_room(self, room: str, msg: dict) -> None:
+        for ws, c in list(self.consoles.items()):
+            if c["watch"] == room:
+                await self._send(ws, msg)
+
+    # ---------------- файлдар ----------------
+    async def send_file(self, request: web.Request) -> web.Response:
+        rooms = self.sessions.get(request.cookies.get(COOKIE, ""))
+        room = request.query.get("room", "")
+        if not rooms or not ("*" in rooms or room in rooms):
+            return web.json_response({"ok": False}, status=401)
+        hosts = [h for h in request.query.get("hosts", "").split(",") if h]
+        reader = await request.multipart()
+        field = await reader.next()
+        if field is None or field.name != "file":
+            return web.json_response({"ok": False, "error": "файл жоқ"}, status=400)
+        fid = secrets.token_hex(8)
+        folder = os.path.join(tempfile.gettempdir(), "synyp-outbox")
+        os.makedirs(folder, exist_ok=True)
+        path, size = os.path.join(folder, fid), 0
+        with open(path, "wb") as f:
+            while chunk := await field.read_chunk(1 << 20):
+                size += len(chunk)
+                if size > MAX_SEND:
+                    f.close()
+                    os.remove(path)
+                    return web.json_response({"ok": False, "error": "файл 100 МБ-тан үлкен"}, status=413)
+                f.write(chunk)
+        name = os.path.basename(unquote(field.filename or "файл").replace("\\", "/"))[:150]
+        self._prune_outbox()
+        self.outbox[fid] = {"path": path, "name": name, "size": size, "time": time.time()}
+        msg = {"t": "file", "id": fid, "name": name, "size": size, "path": f"/files/{fid}"}
+        n = 0
+        for h in [p["host"] for p in self.store.pcs_in(room) if not hosts or p["host"] in hosts]:
+            n += await self._send(self._agent(h)["user"], msg)
+        return web.json_response({"ok": True, "id": fid, "count": n})
+
+    def _prune_outbox(self, keep: int = 30) -> None:
+        old = sorted(self.outbox, key=lambda k: self.outbox[k]["time"])[:max(0, len(self.outbox) - keep + 1)]
+        for fid in old:
+            try:
+                os.remove(self.outbox.pop(fid)["path"])
+            except OSError:
+                pass
+
+    async def get_file(self, request: web.Request) -> web.StreamResponse:
+        fid = request.match_info["fid"]
+        f = self.outbox.get(fid)
+        if not f or not self.token or not same(request.query.get("sig", ""), sign(self.token, "file", fid)):
+            raise web.HTTPForbidden()
+        return web.FileResponse(f["path"])
+
+    async def upload_collect(self, request: web.Request) -> web.Response:
+        cid, host = request.match_info["cid"], request.query.get("host", "")
+        col = self.collections.get(cid)
+        if not col or not re.fullmatch(r"[\w.-]{1,64}", host) or not self.token \
+                or not same(request.query.get("sig", ""), sign(self.token, "up", cid, host)):
+            raise web.HTTPForbidden()
+        if (request.content_length or 0) > MAX_COLLECT:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_COLLECT, actual_size=request.content_length)
+        data = bytearray()
+        async for chunk in request.content.iter_chunked(1 << 20):
+            data += chunk
+            if len(data) > MAX_COLLECT:
+                raise web.HTTPRequestEntityTooLarge(max_size=MAX_COLLECT, actual_size=len(data))
+        try:
+            count = await asyncio.to_thread(safe_extract, bytes(data), os.path.join(col["dir"], host)) if data else 0
+        except Exception as e:
+            log.warning("«Сынып»: %s жұмысы ашылмады: %s", host, e)
+            count = 0
+        await self._to_room(col["room"], {"t": "collected", "host": host, "count": count, "dir": col["dir"]})
+        return web.json_response({"ok": True, "count": count})
+
+    async def open_collect(self, request: web.Request) -> web.Response:
+        if request.remote not in ("127.0.0.1", "::1") or not self.last_collect:
+            return web.json_response({"ok": False}, status=403)
+        os.makedirs(self.last_collect, exist_ok=True)
+        if os.name == "nt":
+            os.startfile(self.last_collect)  # noqa: S606 — мұғалімнің өз компьютерінде папканы ашу
+        return web.json_response({"ok": True, "dir": self.last_collect})
 
     async def _frame(self, host: str, room: str, data: bytes) -> None:
         kind, jpeg = data[0], data[1:]
@@ -379,6 +479,10 @@ def make_app(hub: Hub) -> web.Application:
         web.post("/api/login", hub.login),
         web.get("/api/me", hub.me),
         web.get("/api/brand", hub.brand_info),
+        web.post("/api/send-file", hub.send_file),
+        web.post("/api/open-collect", hub.open_collect),
+        web.get("/files/{fid}", hub.get_file),
+        web.post("/collect/{cid}", hub.upload_collect),
         web.get("/brand/logo", hub.brand_logo),
         web.post("/api/logout", hub.logout),
         web.get("/ws/agent", hub.agent_ws),

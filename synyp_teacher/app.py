@@ -48,7 +48,8 @@ def save_logo(src: str, dst: str) -> None:
 
 async def start_server(settings: TeacherSettings, port: int = PORT,
                        beacon_targets=(("255.255.255.255", BEACON_PORT),)):
-    hub = Hub(settings.store, token=settings.token, local_trust=True, brand=settings.brand)
+    hub = Hub(settings.store, token=settings.token, local_trust=True, brand=settings.brand,
+              collect_dir=settings.collect_dir)
     runner = web.AppRunner(make_app(hub), access_log=None)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", port).start()

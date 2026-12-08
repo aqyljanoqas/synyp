@@ -131,6 +131,8 @@
   <div class="dock" role="toolbar" aria-label="Командалар">
     <div class="sel">
       <span id="selInfo"></span><span class="grow"></span>
+      <button class="linkbtn hidden" id="openCollect" type="button">📂 Жиналған жұмыстар</button>
+      <input type="file" id="fileInput" class="hidden" multiple>
       <button class="linkbtn" id="selAll" type="button">Бәрін белгілеу</button>
       <button class="linkbtn" id="selNone" type="button">Белгіні алу</button>
     </div>
@@ -139,6 +141,8 @@
       <button class="c-green" data-act="unlock" type="button">🔓 Ашу</button>
       <button class="c-blue" data-act="msg" type="button">💬 Хабарлама</button>
       <button class="c-blue" data-act="open" type="button">🌐 Сілтеме жіберу</button>
+      <button class="c-blue" id="sendFileBtn" type="button">📁 Файл жіберу</button>
+      <button class="c-green" data-act="collect" type="button">📥 Жұмыстарды жинау</button>
       <button class="c-blue" data-act="close" type="button">✖ Браузер мен ойындарды жабу</button>
       <button class="c-amber" id="blockBtn" data-act="block" aria-pressed="false" type="button">🚫 Ойын мен сайттарды жабу</button>
       <button class="c-green" data-act="wake" type="button">⚡ Қосу</button>
@@ -195,7 +199,7 @@ const $ = (id) => document.getElementById(id);
 let me = null, room = null, ws = null, pcs = [], blockOn = false, liveHost = null;
 const selected = new Set();
 const urls = {};           // host → соңғы суреттің objectURL
-const NAMES = { lock: "Бұғаттау", unlock: "Ашу", msg: "Хабарлама", open: "Сілтеме", block: "Ойын/сайт", wake: "Қосу", restart: "Қайта қосу", shutdown: "Өшіру", close: "Браузер мен ойындар жабылды", logoff: "Жүйеден шығу" };
+const NAMES = { lock: "Бұғаттау", unlock: "Ашу", msg: "Хабарлама", open: "Сілтеме", block: "Ойын/сайт", wake: "Қосу", restart: "Қайта қосу", shutdown: "Өшіру", close: "Браузер мен ойындар жабылды", logoff: "Жүйеден шығу", collect: "Жұмыс сұралды" };
 const MON = `<svg class="mon" viewBox="0 0 64 56" fill="none" aria-hidden="true"><rect x="3" y="3" width="58" height="38" rx="4" fill="currentColor" opacity=".9"/><rect x="9" y="9" width="46" height="26" rx="2" fill="#08142a" opacity=".35"/><rect x="26" y="41" width="12" height="7" fill="currentColor"/><rect x="16" y="48" width="32" height="5" rx="2" fill="currentColor"/></svg>`;
 
 function toast(text) {
@@ -277,6 +281,13 @@ function connect() {
     if (typeof e.data !== "string") return frame(new Uint8Array(e.data));
     const d = JSON.parse(e.data);
     if (d.t === "pcs" && d.room === room) { pcs = d.list; blockOn = d.block; render(); }
+    if (d.t === "file_got") { sending.got.add(d.host); toast(`Файлды алды: ${sending.got.size} / ${sending.total} компьютер`); }
+    if (d.t === "collected") {
+      collected.push(d); lastCollectDir = d.dir; $("openCollect").classList.remove("hidden");
+      const files = collected.reduce((a, x) => a + x.count, 0);
+      toast(`Жұмыс жиналды: ${d.host} (${d.count} файл) · барлығы ${collected.length} компьютер, ${files} файл`);
+    }
+    if (d.t === "done" && d.action === "collect") { collected = []; }
     if (d.t === "done") toast(d.action === "wake"
       ? `Қосу сигналы жіберілді: ${d.count} компьютер` : `${NAMES[d.action] || d.action}: ${d.count} компьютер`);
   };
@@ -375,6 +386,44 @@ async function run(action, hosts) {
   }
   send(msg);
 }
+
+// ---------------- файл жіберу және жұмыс жинау ----------------
+let sending = { got: new Set(), total: 0 }, collected = [], lastCollectDir = "";
+function uploadFile(file, hosts) {
+  return new Promise((res) => {
+    const fd = new FormData(); fd.append("file", file, file.name);
+    const q = new URLSearchParams({ room }); if (hosts) q.set("hosts", hosts.join(","));
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/send-file?" + q.toString());
+    x.upload.onprogress = (e) => { if (e.lengthComputable) toast(`«${file.name}» жіберілуде… ${Math.round(e.loaded / e.total * 100)}%`); };
+    x.onload = () => {
+      let d = {}; try { d = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status === 200) { sending.total = d.count; toast(`«${file.name}» ${d.count} компьютерге жіберілді`); }
+      else toast(d.error ? `Жіберілмеді: ${d.error}` : "Файл жіберілмеді");
+      res();
+    };
+    x.onerror = () => { toast("Файл жіберілмеді"); res(); };
+    x.send(fd);
+  });
+}
+async function sendFiles(list) {
+  const hosts = selected.size ? [...selected] : null;
+  for (const f of list) {
+    if (f.size > 100 * 1024 * 1024) { toast(`«${f.name}» 100 МБ-тан үлкен`); continue; }
+    sending = { got: new Set(), total: 0 };
+    await uploadFile(f, hosts);
+  }
+}
+$("sendFileBtn").onclick = () => $("fileInput").click();
+$("fileInput").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) sendFiles(fs); };
+document.addEventListener("dragover", (e) => { if (room) e.preventDefault(); });
+document.addEventListener("drop", (e) => {
+  if (!room || !e.dataTransfer.files.length) return; e.preventDefault(); sendFiles([...e.dataTransfer.files]);
+});
+$("openCollect").onclick = async () => {
+  const r = await api("/api/open-collect", {});
+  if (!r.ok) toast(lastCollectDir ? `Жұмыстар мұғалім компьютерінде: ${lastCollectDir}` : "Әзірге жиналған жұмыс жоқ");
+};
 
 for (const b of document.querySelectorAll("[data-act]"))
   b.onclick = () => run(b.dataset.act, selected.size ? [...selected] : null);

@@ -78,6 +78,8 @@ async def serve_forever(cfg: dict, kind: str, agent) -> None:
                     await ws.send_json({"t": "hello", "kind": kind, **identity(cfg),
                                         "auth": agent_proof(cfg["token"], a_nonce, ch["n"])})
                     agent.ws = ws
+                    if hasattr(agent, "base_url"):
+                        agent.base_url, agent.token = f"http://{cfg['hub']}:{cfg['port']}", cfg["token"]
                     delay = 2
                     log.info("орталыққа қосылды")
                     async for msg in ws:

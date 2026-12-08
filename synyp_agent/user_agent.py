@@ -40,14 +40,55 @@ def encode_jpeg(img, width: int, quality: int) -> bytes:
 
 
 class UserAgent:
-    def __init__(self, ui, capture, opener, killer, power, title, inject=None):
+    def __init__(self, ui, capture, opener, killer, power, title, inject=None, folder_opener=None):
         self.ui, self.capture, self.opener, self.killer, self.power, self.title = \
             ui, capture, opener, killer, power, title
         self.inject = inject
+        self.folder_opener = folder_opener or (lambda path: None)
+        self.base_url = self.token = ""  # serve_forever қояды: файл алмасу үшін
         self.ws = None
         self.locked = False
         self.block_on, self.procs = False, []
         self._thumbs = self._live = self._guard = self._state = None
+
+    async def _receive_file(self, d: dict) -> None:
+        import aiohttp
+
+        from synyp.auth import sign
+        from synyp_agent import files
+        folder = await asyncio.to_thread(files.class_folder)
+        os.makedirs(folder, exist_ok=True)
+        path = files.unique_path(folder, files.safe_name(str(d.get("name", ""))))
+        url = f"{self.base_url}{d['path']}"
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, params={"sig": sign(self.token, "file", d["id"])}) as r:
+                r.raise_for_status()
+                with open(path + ".part", "wb") as f:
+                    async for chunk in r.content.iter_chunked(1 << 20):
+                        f.write(chunk)
+        os.replace(path + ".part", path)
+        await asyncio.to_thread(files.record_received, folder, os.path.basename(path))
+        log.info("файл келді: %s", path)
+        if self.ws is not None:
+            await self.ws.send_json({"t": "got", "id": d["id"]})
+        self.ui.message(f"Мұғалім файл жіберді: {os.path.basename(path)}\nЖұмыс үстеліндегі «Сынып» папкасында.")
+        self.folder_opener(folder)
+
+    async def _send_work(self, d: dict) -> None:
+        import socket
+
+        import aiohttp
+
+        from synyp.auth import sign
+        from synyp_agent import files
+        folder = await asyncio.to_thread(files.class_folder)
+        data, count = await asyncio.to_thread(files.build_collect_zip, folder)
+        host = socket.gethostname()
+        async with aiohttp.ClientSession() as session:
+            async with session.post(f"{self.base_url}{d['path']}", data=data,
+                                    params={"host": host, "sig": sign(self.token, "up", d["id"], host)}) as r:
+                r.raise_for_status()
+        log.info("жұмыс жіберілді: %s файл", count)
 
     async def _send_state(self) -> None:
         if self.ws is not None:
@@ -128,6 +169,10 @@ class UserAgent:
                 await asyncio.to_thread(self.inject, ev)
             except Exception as e:
                 log.warning("басқару командасы орындалмады: %s", e)
+        elif t == "file":
+            await self._receive_file(d)
+        elif t == "collect":
+            await self._send_work(d)
         elif t == "close":
             n = await asyncio.to_thread(self.killer, [str(p) for p in d.get("procs", [])])
             log.info("жабылды: %s бағдарлама", n)
@@ -391,7 +436,8 @@ def main() -> None:
     cfg = load_config()
     ui = TkUI()
     agent = UserAgent(ui=ui, capture=win_capture, opener=webbrowser.open, killer=win_kill,
-                      power=win_power, title=win_title, inject=win_input)
+                      power=win_power, title=win_title, inject=win_input,
+                      folder_opener=lambda p: os.startfile(p))  # noqa: S606
     threading.Thread(target=lambda: asyncio.run(serve_forever(cfg, "user", agent)), daemon=True).start()
     ui.root.mainloop()
 

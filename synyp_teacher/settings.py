@@ -67,5 +67,17 @@ class TeacherSettings:
         self.data["school"] = " ".join((school or "").split())
         self._save()
 
+    @property
+    def collect_dir(self) -> str:
+        """Оқушылардан жиналған жұмыстар: Құжаттар\\Сынып жұмыстары."""
+        docs = ""
+        if os.name == "nt":
+            import ctypes
+            buf = ctypes.create_unicode_buffer(260)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0:  # CSIDL_PERSONAL
+                docs = buf.value
+        docs = docs or os.path.join(os.path.expanduser("~"), "Documents")
+        return os.path.join(docs, "Сынып жұмыстары")
+
     def brand(self) -> dict:
         return {"school": self.school, "room": self.room_name, "logo_path": self.logo_path}

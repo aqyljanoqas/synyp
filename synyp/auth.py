@@ -33,3 +33,8 @@ def agent_proof(token: str, agent_nonce: str, hub_nonce: str) -> str:
 
 def same(a: str, b: str) -> bool:
     return hmac.compare_digest(str(a), str(b))
+
+
+def sign(token: str, *parts: str) -> str:
+    """Файл жүктеу/жіберу сілтемелеріне қол (кабинет кілтін білетін ғана жасай алады)."""
+    return hmac.new(bytes.fromhex(token), "|".join(str(p) for p in parts).encode(), hashlib.sha256).hexdigest()
