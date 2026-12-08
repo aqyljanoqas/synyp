@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 from aiohttp import WSMsgType, web
 
 from synyp import wol
+from synyp.auth import agent_proof, hub_proof, new_nonce, same
 
 log = logging.getLogger(__name__)
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -170,20 +171,28 @@ class Hub:
     async def agent_ws(self, request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse(heartbeat=30, max_msg_size=8 * 1024 * 1024)
         await ws.prepare(request)
-        if not self.token or not hmac.compare_digest(request.headers.get("X-Synyp-Token", ""), self.token):
-            log.warning("«Сынып»: %s компьютері қабылданбады — TOKEN сәйкес емес (боттағы «🔑 Орнату коды»)",
-                        request.remote)
-            await ws.close(code=4001, message=b"bad token")
+        a_nonce = request.headers.get("X-Synyp-Nonce", "")
+        if not self.token or not re.fullmatch(r"[0-9a-f]{32}", a_nonce):
+            await ws.close(code=4001, message=b"bad handshake")
             return ws
+        b_nonce = new_nonce()
+        await ws.send_json({"t": "challenge", "n": b_nonce, "proof": hub_proof(self.token, a_nonce, b_nonce)})
         host = kind = room = None
         try:
             first = await asyncio.wait_for(ws.receive(), 15)
             hello = json.loads(first.data) if first.type == WSMsgType.TEXT else {}
             host, kind, room = str(hello.get("host", ""))[:64], hello.get("kind"), str(hello.get("room", ""))
-            if hello.get("t") != "hello" or not re.fullmatch(r"[\w.-]{1,64}", host) or kind not in ("user", "sys") \
+            if hello.get("t") != "hello" or not same(hello.get("auth", ""), agent_proof(self.token, a_nonce, b_nonce)):
+                log.warning("«Сынып»: %s (%s) қабылданбады — кабинет атауы не құпиясөзі сәйкес емес",
+                            host or "?", request.remote)
+                host = kind = None
+                await ws.close(code=4001, message=b"bad key")
+                return ws
+            if not re.fullmatch(r"[\w.-]{1,64}", host) or kind not in ("user", "sys") \
                     or not self.store.register_pc(host, room, hello.get("mac", ""), hello.get("ip", "")):
                 log.warning("«Сынып»: %s (%s) қабылданбады — компьютер аты не кабинет нөмірі «%s» жарамсыз",
                             host, request.remote, room)
+                host = kind = None
                 await ws.close(code=4002, message=b"bad hello")
                 return ws
             a = self._agent(host)

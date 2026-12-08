@@ -4,10 +4,11 @@ import json
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+from synyp.auth import agent_proof, derive_token, hub_proof, new_nonce
 from synyp.hub import Hub, make_app
 from synyp.store import SynypStore
 
-TOKEN = "agent-secret"
+TOKEN = derive_token("room1", "1-кабинет")
 ADMIN = "admin-pass"
 
 
@@ -24,8 +25,11 @@ async def env(tmp_path):
 
 
 async def agent(client, host, kind="user", room="1", mac="AA:BB:CC:DD:EE:01", token=TOKEN):
-    ws = await client.ws_connect("/ws/agent", headers={"X-Synyp-Token": token})
-    await ws.send_json({"t": "hello", "kind": kind, "host": host, "room": room, "mac": mac, "ip": "10.10.1.21"})
+    a = new_nonce()
+    ws = await client.ws_connect("/ws/agent", headers={"X-Synyp-Nonce": a})
+    ch = await next_json(ws, "challenge")
+    await ws.send_json({"t": "hello", "kind": kind, "host": host, "room": room, "mac": mac, "ip": "10.10.1.21",
+                        "auth": agent_proof(token, a, ch["n"])})
     return ws
 
 
@@ -50,7 +54,7 @@ async def console(client, room="1", password="room1"):
 
 async def test_agent_needs_token(env):
     client, hub, store, _ = env
-    ws = await agent(client, "PC-01", token="wrong")
+    ws = await agent(client, "PC-01", token=derive_token("wrong", "1-кабинет"))
     msg = await ws.receive()
     assert msg.type.name in ("CLOSE", "CLOSED")
     assert store.pcs_in("1") == []
@@ -219,3 +223,19 @@ def test_clean_input():
     assert clean_input({"k": "text", "s": ""}) is None
     assert clean_input({"k": "move", "x": "nan?", "y": 0}) is None
     assert clean_input("x") is None
+
+
+async def test_hub_proves_it_knows_the_room_key(env):
+    client, *_ = env
+    a = new_nonce()
+    ws = await client.ws_connect("/ws/agent", headers={"X-Synyp-Nonce": a})
+    ch = await next_json(ws, "challenge")
+    assert ch["proof"] == hub_proof(TOKEN, a, ch["n"])
+    assert TOKEN not in json.dumps(ch)
+
+
+async def test_agent_without_nonce_is_rejected(env):
+    client, hub, store, _ = env
+    ws = await client.ws_connect("/ws/agent")
+    msg = await ws.receive()
+    assert msg.type.name in ("CLOSE", "CLOSED")

@@ -124,13 +124,15 @@ async def test_real_agent_talks_to_real_hub(tmp_path):
 
     store = SynypStore(str(tmp_path / "s.json"))
     store.set_room_password("2", "pw")
-    hub = Hub(store, token="tok")
+    from synyp.auth import derive_token
+    tok = derive_token("pw", "2-кабинет")
+    hub = Hub(store, token=tok)
     client = TestClient(TestServer(make_app(hub)))
     await client.start_server()
     ui = FakeUI()
     agent = UserAgent(ui=ui, capture=lambda w, q: b"\xff\xd8X", opener=lambda u: None,
                       killer=lambda r: 0, power=lambda a: None, title=lambda: "Word")
-    cfg = {"hub": "127.0.0.1", "port": client.port, "room": "2", "token": "tok"}
+    cfg = {"hub": "127.0.0.1", "port": client.port, "room": "2", "token": tok}
     task = asyncio.create_task(serve_forever(cfg, "user", agent))
     try:
         for _ in range(50):
@@ -161,7 +163,8 @@ async def test_serve_forever_logs_wrong_token(tmp_path, caplog):
     from synyp.store import SynypStore
     from synyp_agent.common import serve_forever
 
-    hub = Hub(SynypStore(str(tmp_path / "s.json")), token="right")
+    from synyp.auth import derive_token
+    hub = Hub(SynypStore(str(tmp_path / "s.json")), token=derive_token("right", "1"))
     client = TestClient(TestServer(make_app(hub)))
     await client.start_server()
 
@@ -171,15 +174,15 @@ async def test_serve_forever_logs_wrong_token(tmp_path, caplog):
         async def handle(self, d):
             pass
 
-    cfg = {"hub": "127.0.0.1", "port": client.port, "room": "1", "token": "wrong"}
+    cfg = {"hub": "127.0.0.1", "port": client.port, "room": "1", "token": derive_token("wrong", "1")}
     caplog.set_level(logging.INFO, logger="synyp")
     task = asyncio.create_task(serve_forever(cfg, "user", Dummy()))
     try:
         for _ in range(50):
-            if any("TOKEN" in r.getMessage() for r in caplog.records):
+            if any("құпиясөз" in r.getMessage() for r in caplog.records):
                 break
             await asyncio.sleep(0.05)
-        assert any(r.levelno == logging.ERROR and "TOKEN" in r.getMessage() for r in caplog.records)
+        assert any(r.levelno == logging.ERROR and "құпиясөз" in r.getMessage() for r in caplog.records)
     finally:
         task.cancel()
         await client.close()
@@ -190,24 +193,77 @@ async def test_hub_logs_rejected_agent(tmp_path, caplog):
 
     from aiohttp.test_utils import TestClient, TestServer
 
+    from synyp.auth import agent_proof, derive_token, new_nonce
     from synyp.hub import Hub, make_app
     from synyp.store import SynypStore
 
-    hub = Hub(SynypStore(str(tmp_path / "s.json")), token="right")
+    right = derive_token("right", "1")
+    hub = Hub(SynypStore(str(tmp_path / "s.json")), token=right)
     client = TestClient(TestServer(make_app(hub)))
     await client.start_server()
     caplog.set_level(logging.INFO)
-    try:
-        ws = await client.ws_connect("/ws/agent", headers={"X-Synyp-Token": "wrong"})
+
+    async def connect(token, room):
+        a = new_nonce()
+        ws = await client.ws_connect("/ws/agent", headers={"X-Synyp-Nonce": a})
+        ch = json.loads((await ws.receive()).data)
+        await ws.send_json({"t": "hello", "kind": "user", "host": "PC-1", "room": room,
+                            "auth": agent_proof(token, a, ch["n"])})
         await ws.receive()
-        ws2 = await client.ws_connect("/ws/agent", headers={"X-Synyp-Token": "right"})
-        await ws2.send_json({"t": "hello", "kind": "user", "host": "PC-1", "room": "9"})
-        await ws2.receive()
+
+    try:
+        await connect(derive_token("wrong", "1"), "1")
+        await connect(right, "9")
         text = "\n".join(r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING)
-        assert "TOKEN" in text and "right" not in text and "wrong" not in text
+        assert "құпиясөз" in text and right not in text
         assert "PC-1" in text and "9" in text
     finally:
         await client.close()
+
+
+async def test_agent_refuses_a_fake_hub(tmp_path, caplog):
+    """Кабинет құпиясөзін білмейтін «орталық» оқушы компьютеріне команда бере алмауы керек."""
+    import logging
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    from synyp.auth import derive_token
+    from synyp_agent.common import serve_forever
+
+    async def fake(request):
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        await ws.send_json({"t": "challenge", "n": "ab" * 16, "proof": "00" * 32})
+        await ws.send_json({"t": "lock", "on": True, "text": "hack"})
+        await asyncio.sleep(1)
+        return ws
+
+    app = web.Application()
+    app.router.add_get("/ws/agent", fake)
+    server = TestServer(app)
+    await server.start_server()
+    handled = []
+
+    class Dummy:
+        ws = None
+
+        async def handle(self, d):
+            handled.append(d)
+
+    caplog.set_level(logging.INFO, logger="synyp")
+    cfg = {"hub": "127.0.0.1", "port": server.port, "room": "1", "token": derive_token("pw", "1")}
+    task = asyncio.create_task(serve_forever(cfg, "user", Dummy()))
+    try:
+        for _ in range(40):
+            if any("бөтен" in r.getMessage() for r in caplog.records):
+                break
+            await asyncio.sleep(0.05)
+        assert handled == []
+        assert any("бөтен" in r.getMessage() for r in caplog.records)
+    finally:
+        task.cancel()
+        await server.close()
 
 
 def test_main_makes_process_dpi_aware_before_tk(monkeypatch):
@@ -278,3 +334,44 @@ def test_input_plan_maps_events_to_windows_calls():
     assert input_plan({"k": "text", "s": "Аб"}, mon) == [("uni", "А"), ("uni", "б")]
     assert input_plan({"k": "key", "vk": 67, "mods": ["ctrl"]}, mon) == [
         ("key", 0x11, True), ("key", 67, True), ("key", 67, False), ("key", 0x11, False)]
+
+
+async def test_agent_finds_hub_by_room_name(tmp_path, monkeypatch):
+    """Оқушы конфигінде IP жоқ — тек кабинет атауы; агент маяк арқылы тауып қосылады."""
+    from aiohttp.test_utils import TestClient, TestServer
+
+    import synyp.discovery as disc
+    from synyp.auth import derive_token
+    from synyp.hub import Hub, make_app
+    from synyp.store import SynypStore
+    from synyp_agent.common import serve_forever
+
+    tok = derive_token("pw", "Информатика-1")
+    hub = Hub(SynypStore(str(tmp_path / "s.json")), token=tok)
+    client = TestClient(TestServer(make_app(hub)))
+    await client.start_server()
+
+    async def fake_find(room, timeout=6, port=8091):
+        assert room == "Информатика-1"
+        return "127.0.0.1", client.port
+
+    monkeypatch.setattr(disc, "find_hub", fake_find)
+
+    class Dummy:
+        ws = None
+
+        async def handle(self, d):
+            pass
+
+    cfg = {"room_name": "Информатика-1", "room": "1", "token": tok}
+    task = asyncio.create_task(serve_forever(cfg, "sys", Dummy()))
+    try:
+        for _ in range(60):
+            if hub.store.pcs_in("1"):
+                break
+            await asyncio.sleep(0.05)
+        assert len(hub.store.pcs_in("1")) == 1
+        assert cfg["hub"] == "127.0.0.1"
+    finally:
+        task.cancel()
+        await client.close()

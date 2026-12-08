@@ -39,15 +39,44 @@ def identity(cfg: dict) -> dict:
     return {"host": socket.gethostname(), "room": str(cfg["room"]), "ip": ip, "mac": mac}
 
 
+class _Rejected(Exception):
+    pass
+
+
+async def _locate(cfg: dict) -> None:
+    """Кабинет атауы берілсе, мұғалім компьютерін желіден іздейді (IP өзгерсе де табады)."""
+    if not cfg.get("room_name"):
+        return
+    from synyp.discovery import find_hub
+    found = await find_hub(cfg["room_name"], timeout=6)
+    if found:
+        if (cfg.get("hub"), cfg.get("port")) != found:
+            log.info("мұғалім компьютері табылды: %s:%s", *found)
+        cfg["hub"], cfg["port"] = found
+    elif not cfg.get("hub"):
+        raise ConnectionError(f"«{cfg['room_name']}» кабинетінің мұғалім компьютері желіде табылмады")
+
+
 async def serve_forever(cfg: dict, kind: str, agent) -> None:
-    """Орталыққа қосылып, командаларды agent.handle-ға береді. Байланыс үзілсе — қайта қосылады."""
+    """Орталықты тауып, бір-бірін тексеріп, командаларды agent.handle-ға береді. Үзілсе — қайта қосылады."""
+    from synyp.auth import agent_proof, hub_proof, new_nonce, same
     delay = 2
     while True:
         try:
+            await _locate(cfg)
+            a_nonce = new_nonce()
             async with aiohttp.ClientSession() as session:
-                async with session.ws_connect(ws_url(cfg), headers={"X-Synyp-Token": cfg["token"]},
+                async with session.ws_connect(ws_url(cfg), headers={"X-Synyp-Nonce": a_nonce},
                                               heartbeat=30, max_msg_size=8 * 1024 * 1024) as ws:
-                    await ws.send_json({"t": "hello", "kind": kind, **identity(cfg)})
+                    first = await asyncio.wait_for(ws.receive(), 15)
+                    ch = json.loads(first.data) if first.type == aiohttp.WSMsgType.TEXT else {}
+                    if ch.get("t") != "challenge" or \
+                            not same(ch.get("proof", ""), hub_proof(cfg["token"], a_nonce, str(ch.get("n", "")))):
+                        log.error("бөтен орталық: кабинет құпиясөзін білмейді — командалары орындалмайды")
+                        delay = 30
+                        raise _Rejected
+                    await ws.send_json({"t": "hello", "kind": kind, **identity(cfg),
+                                        "auth": agent_proof(cfg["token"], a_nonce, ch["n"])})
                     agent.ws = ws
                     delay = 2
                     log.info("орталыққа қосылды")
@@ -58,12 +87,14 @@ async def serve_forever(cfg: dict, kind: str, agent) -> None:
                             except Exception:
                                 log.exception("команда орындалмады")
                     if ws.close_code == 4001:
-                        log.error("орталық қабылдамады: TOKEN сәйкес емес — config.json ішіндегі token мәнін "
-                                  "боттағы «🔑 Орнату коды» бойынша түзетіңіз")
+                        log.error("орталық қабылдамады: кабинет атауы не құпиясөзі сәйкес емес — "
+                                  "«Сынып-Оқушы» орнатқышын дұрыс құпиясөзбен қайта іске қосыңыз")
                         delay = 30
                     elif ws.close_code == 4002:
-                        log.error("орталық қабылдамады: кабинет нөмірі (room) не компьютер аты жарамсыз")
+                        log.error("орталық қабылдамады: компьютер аты жарамсыз")
                         delay = 30
+        except _Rejected:
+            pass
         except Exception as e:
             log.warning("байланыс жоқ: %s", e)
         finally:
