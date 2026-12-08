@@ -18,6 +18,56 @@ POLICIES = [
 ]
 
 
+# Оқушы аккаунтында Диспетчер задач пен реестр редакторы жабық болады (агентті өшіре алмасын).
+STUDENT_POLICIES = [
+    (r"Software\Microsoft\Windows\CurrentVersion\Policies\System", "DisableTaskMgr", 1),
+    (r"Software\Microsoft\Windows\CurrentVersion\Policies\System", "DisableRegistryTools", 1),
+]
+
+
+def user_sid(user: str) -> str:
+    import ctypes
+    from ctypes import wintypes
+    advapi = ctypes.windll.advapi32
+    sid = ctypes.create_string_buffer(256)
+    sid_size, dom_size, use = wintypes.DWORD(256), wintypes.DWORD(256), wintypes.DWORD()
+    dom = ctypes.create_unicode_buffer(256)
+    if not advapi.LookupAccountNameW(None, user, sid, ctypes.byref(sid_size), dom, ctypes.byref(dom_size),
+                                     ctypes.byref(use)):
+        raise OSError(f"{user} аккаунты табылмады")
+    out = wintypes.LPWSTR()
+    if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(out)):
+        raise OSError("SID алынбады")
+    value = out.value
+    ctypes.windll.kernel32.LocalFree(out)
+    return value
+
+
+def apply_student_policies(user: str, on: bool = True) -> None:
+    """Оқушы кірген кезде (оның реестр бөлігі жүктелгенде) саясаттарды қояды не алады."""
+    import winreg
+    sid = user_sid(user)
+    for path, name, value in STUDENT_POLICIES:
+        try:
+            with winreg.CreateKeyEx(winreg.HKEY_USERS, f"{sid}\\{path}", 0, winreg.KEY_SET_VALUE) as k:
+                if on:
+                    winreg.SetValueEx(k, name, 0, winreg.REG_DWORD, value)
+                else:
+                    try:
+                        winreg.DeleteValue(k, name)
+                    except FileNotFoundError:
+                        pass
+        except OSError:
+            pass  # оқушы әлі кірмеген — реестр бөлігі жүктелмеген
+
+
+def clear_student_policies(user: str) -> None:
+    try:
+        apply_student_policies(user, on=False)
+    except OSError:
+        pass
+
+
 class SysAgent:
     def __init__(self, hosts_path: str = HOSTS, run=None):
         self.hosts_path = hosts_path
@@ -47,6 +97,15 @@ class SysAgent:
         elif d.get("t") == "power" and d.get("action") in ("shutdown", "restart"):
             self.run(["shutdown", "/s" if d["action"] == "shutdown" else "/r", "/f", "/t", "5"])
 
+    async def guard_student(self, user: str, every: float = 30, apply=None) -> None:
+        apply = apply or apply_student_policies
+        while True:
+            try:
+                await asyncio.to_thread(apply, user)
+            except Exception as e:
+                log.warning("оқушы саясаттары қойылмады: %s", e)
+            await asyncio.sleep(every)
+
 
 def set_policies() -> None:
     import winreg
@@ -69,7 +128,15 @@ def main() -> None:
     from synyp_agent.common import load_config, serve_forever, setup_logging
     setup_logging("system")
     set_policies()
-    asyncio.run(serve_forever(load_config(), "sys", SysAgent()))
+    cfg = load_config()
+    agent = SysAgent()
+
+    async def run():
+        if cfg.get("student"):
+            asyncio.create_task(agent.guard_student(cfg["student"]))
+        await serve_forever(cfg, "sys", agent)
+
+    asyncio.run(run())
 
 
 if __name__ == "__main__":
