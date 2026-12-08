@@ -41,13 +41,15 @@ def _hash(pw: str, salt: str) -> str:
 
 
 class SynypStore:
-    def __init__(self, path: str):
+    def __init__(self, path: str, rooms: list[str] | None = None):
         self.path = path
+        self.room_ids = list(rooms or ROOMS)
         self.data = {"pcs": {}, "rooms": {}, "sites": list(DEFAULT_SITES), "procs": list(DEFAULT_PROCS)}
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
                 self.data.update(json.load(f))
-        for r in ROOMS:
+        self.data["rooms"] = {r: v for r, v in self.data["rooms"].items() if r in self.room_ids}
+        for r in self.room_ids:
             self.data["rooms"].setdefault(r, {"name": f"{r}-кабинет", "pw": "", "block": False})
 
     def _save(self) -> None:
@@ -58,7 +60,11 @@ class SynypStore:
 
     # ---- сыныптар ----
     def rooms(self) -> list[dict]:
-        return [{"id": r, "name": self.data["rooms"][r]["name"]} for r in ROOMS]
+        return [{"id": r, "name": self.data["rooms"][r]["name"]} for r in self.room_ids]
+
+    def set_room_name(self, room: str, name: str) -> None:
+        self.data["rooms"][room]["name"] = name
+        self._save()
 
     def room_name(self, room: str) -> str:
         return self.data["rooms"].get(room, {}).get("name", room)

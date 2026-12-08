@@ -1,0 +1,71 @@
+"""Мұғалім бағдарламасының баптаулары: кабинет атауы, кілт, мектеп атауы, логотип."""
+import json
+import os
+
+from synyp.auth import derive_token
+from synyp.store import SynypStore
+
+MIN_PASSWORD = 6
+
+
+def default_dir() -> str:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "Synyp")
+
+
+class TeacherSettings:
+    def __init__(self, folder: str | None = None):
+        self.folder = folder or default_dir()
+        os.makedirs(self.folder, exist_ok=True)
+        self.path = os.path.join(self.folder, "settings.json")
+        self.data = {"room_name": "", "school": "", "token": ""}
+        if os.path.exists(self.path):
+            with open(self.path, encoding="utf-8") as f:
+                self.data.update(json.load(f))
+        self.store = SynypStore(os.path.join(self.folder, "synyp.json"), rooms=["1"])
+
+    def _save(self) -> None:
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, self.path)
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.data["room_name"] and self.data["token"])
+
+    @property
+    def room_name(self) -> str:
+        return self.data["room_name"]
+
+    @property
+    def school(self) -> str:
+        return self.data["school"]
+
+    @property
+    def token(self) -> str:
+        return self.data["token"]
+
+    @property
+    def logo_path(self) -> str:
+        return os.path.join(self.folder, "logo.png")
+
+    def configure(self, room_name: str, password: str, school: str) -> None:
+        """Кабинет атауы мен құпиясөзді орнатады. Өзгерсе, оқушы компьютерлерін де қайта баптау керек."""
+        room_name = " ".join((room_name or "").split())
+        if not room_name:
+            raise ValueError("Кабинет атауын жазыңыз")
+        if len(password or "") < MIN_PASSWORD:
+            raise ValueError(f"Құпиясөз кемінде {MIN_PASSWORD} таңба болсын")
+        self.store.set_room_name("1", room_name)
+        self.store.set_room_password("1", password)
+        self.data.update(room_name=room_name, school=" ".join((school or "").split()),
+                         token=derive_token(password, room_name))
+        self._save()
+
+    def set_school(self, school: str) -> None:
+        self.data["school"] = " ".join((school or "").split())
+        self._save()
+
+    def brand(self) -> dict:
+        return {"school": self.school, "room": self.room_name, "logo_path": self.logo_path}

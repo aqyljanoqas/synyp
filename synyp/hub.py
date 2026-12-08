@@ -60,8 +60,11 @@ def clean_input(ev) -> dict | None:
 
 
 class Hub:
-    def __init__(self, store, token: str, admin_password: str = "", wake=wol.wake):
+    def __init__(self, store, token: str, admin_password: str = "", wake=wol.wake, local_trust: bool = False,
+                 brand=None):
         self.store, self.token, self.admin, self.wake = store, token, admin_password, wake
+        self.local_trust = local_trust  # мұғалім компьютерінің өзінен (127.0.0.1) құпиясөзсіз кіру
+        self.brand = brand or (lambda: {"school": "", "room": "", "logo_path": ""})
         self.agents: dict[str, dict] = {}     # host → {"room", "user", "sys", "locked", "title", "thumbs"}
         self.consoles: dict[web.WebSocketResponse, dict] = {}  # ws → {"rooms", "watch", "live"}
         self.sessions: dict[str, set] = {}    # cookie → рұқсат етілген кабинеттер ({"*"} — бәрі)
@@ -275,9 +278,26 @@ class Hub:
 
     async def me(self, request: web.Request) -> web.Response:
         rooms = self.sessions.get(request.cookies.get(COOKIE, ""))
+        if not rooms and self.local_trust and request.remote in ("127.0.0.1", "::1"):
+            sid = secrets.token_urlsafe(24)
+            self.sessions[sid] = rooms = {r["id"] for r in self.store.rooms()}
+            resp = web.json_response({"ok": True, "local": True, **self._me(rooms)})
+            resp.set_cookie(COOKIE, sid, httponly=True, samesite="Strict", max_age=12 * 3600)
+            return resp
         if not rooms:
             return web.json_response({"ok": False}, status=401)
         return web.json_response({"ok": True, **self._me(rooms)})
+
+    async def brand_info(self, request: web.Request) -> web.Response:
+        b = self.brand()
+        return web.json_response({"school": b.get("school", ""), "room": b.get("room", ""),
+                                  "logo": bool(b.get("logo_path") and os.path.exists(b["logo_path"]))})
+
+    async def brand_logo(self, request: web.Request) -> web.StreamResponse:
+        path = self.brand().get("logo_path", "")
+        if not path or not os.path.exists(path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
 
     async def logout(self, request: web.Request) -> web.Response:
         self.sessions.pop(request.cookies.get(COOKIE, ""), None)
@@ -358,6 +378,8 @@ def make_app(hub: Hub) -> web.Application:
         web.get("/", hub.index),
         web.post("/api/login", hub.login),
         web.get("/api/me", hub.me),
+        web.get("/api/brand", hub.brand_info),
+        web.get("/brand/logo", hub.brand_logo),
         web.post("/api/logout", hub.logout),
         web.get("/ws/agent", hub.agent_ws),
         web.get("/ws/console", hub.console_ws),
