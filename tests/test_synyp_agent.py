@@ -375,3 +375,38 @@ async def test_agent_finds_hub_by_room_name(tmp_path, monkeypatch):
     finally:
         task.cancel()
         await client.close()
+
+
+async def test_sys_agent_internet_rule():
+    from synyp_agent.sys_agent import INTERNET_RULE, SysAgent
+    calls = []
+    a = SysAgent(hosts_path="unused", run=lambda args: calls.append(args))
+    await a.handle({"t": "internet", "on": False})
+    add = [c for c in calls if "add" in c]
+    assert len(add) == 1 and f"name={INTERNET_RULE}" in add[0] and "action=block" in add[0] and "dir=out" in add[0]
+    remote = [x for x in add[0] if x.startswith("remoteip=")][0]
+    for private in ("10.", "192.168.", "172.16."):
+        assert not any(r.startswith(private) for r in remote[9:].split(","))
+    assert "2000::/3" in remote
+    calls.clear()
+    await a.handle({"t": "internet", "on": False})  # өзгеріс жоқ — қайта жазбайды
+    assert calls == []
+    await a.handle({"t": "internet", "on": True})
+    assert any("delete" in c for c in calls) and not any("add" in c for c in calls)
+
+
+def test_internet_ranges_skip_private_networks():
+    import ipaddress
+
+    from synyp_agent.sys_agent import PUBLIC_V4
+    def covered(ip):
+        ip = ipaddress.ip_address(ip)
+        for r in PUBLIC_V4:
+            lo, hi = (ipaddress.ip_address(x) for x in r.split("-"))
+            if lo <= ip <= hi:
+                return True
+        return False
+    for ip in ("192.168.101.21", "10.0.0.5", "172.20.1.1", "127.0.0.1", "169.254.1.1", "224.0.0.251", "255.255.255.255"):
+        assert not covered(ip), ip
+    for ip in ("8.8.8.8", "1.1.1.1", "93.184.216.34", "172.32.0.1", "192.169.0.1", "100.100.1.1", "11.0.0.1"):
+        assert covered(ip), ip

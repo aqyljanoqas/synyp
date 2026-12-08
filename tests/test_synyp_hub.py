@@ -153,7 +153,7 @@ async def test_hub_api_for_bot(env):
     u = await agent(client, "PC-01")
     await asyncio.sleep(0.05)
     st = hub.status("1")
-    assert st == {"total": 1, "online": 1, "locked": 0, "block": False}
+    assert st == {"total": 1, "online": 1, "locked": 0, "block": False, "internet_off": False}
     n = await hub.command("1", "lock")
     assert n == 1 and (await next_json(u, "lock"))["on"] is True
     assert hub.status("1")["locked"] == 1
@@ -239,3 +239,19 @@ async def test_agent_without_nonce_is_rejected(env):
     ws = await client.ws_connect("/ws/agent")
     msg = await ws.receive()
     assert msg.type.name in ("CLOSE", "CLOSED")
+
+
+async def test_internet_toggle_goes_to_system_agents_and_persists(env):
+    client, hub, store, woken = env
+    s1 = await agent(client, "PC-01", kind="sys")
+    assert (await next_json(s1, "internet"))["on"] is True  # қосылғанда ағымдағы күй келеді
+    c = await console(client)
+    await c.send_json({"t": "cmd", "action": "internet", "on": False})
+    assert (await next_json(s1, "internet"))["on"] is False
+    assert store.internet_off("1") is True
+    assert hub.status("1")["internet_off"] is True
+    s2 = await agent(client, "PC-02", kind="sys")  # кейін қосылған компьютер де интернетсіз
+    assert (await next_json(s2, "internet"))["on"] is False
+    await c.send_json({"t": "cmd", "action": "internet", "on": True})
+    assert (await next_json(s1, "internet"))["on"] is True
+    assert store.internet_off("1") is False

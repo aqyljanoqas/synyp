@@ -144,11 +144,12 @@
       <button class="c-blue" id="sendFileBtn" type="button">📁 Файл жіберу</button>
       <button class="c-green" data-act="collect" type="button">📥 Жұмыстарды жинау</button>
       <button class="c-blue" data-act="close" type="button">✖ Браузер мен ойындарды жабу</button>
+      <button class="c-amber" id="netBtn" data-act="internet" aria-pressed="false" type="button">🌐 Интернетті жабу</button>
       <button class="c-amber" id="blockBtn" data-act="block" aria-pressed="false" type="button">🚫 Ойын мен сайттарды жабу</button>
       <button class="c-green" data-act="wake" type="button">⚡ Қосу</button>
       <button class="c-blue" data-act="logoff" type="button">↩ Жүйеден шығу</button>
       <button class="c-blue" data-act="restart" type="button">🔄 Қайта қосу</button>
-      <button class="c-red" data-act="shutdown" type="button">⏻ Өшіру</button>
+      <button class="c-red" data-act="shutdown" type="button">🔌 Өшіру</button>
     </div>
   </div>
 </div>
@@ -187,7 +188,7 @@
     <button class="c-blue" data-one="open" type="button">🌐 Сілтеме</button>
     <button class="c-blue" data-one="close" type="button">✖ Браузерді жабу</button>
     <button class="c-blue" data-one="restart" type="button">🔄 Қайта қосу</button>
-    <button class="c-red" data-one="shutdown" type="button">⏻ Өшіру</button>
+    <button class="c-red" data-one="shutdown" type="button">🔌 Өшіру</button>
     <button class="ghost" id="liveClose" type="button">Жабу</button>
   </div>
 </dialog>
@@ -196,10 +197,10 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let me = null, room = null, ws = null, pcs = [], blockOn = false, liveHost = null;
+let me = null, room = null, ws = null, pcs = [], blockOn = false, internetOff = false, liveHost = null;
 const selected = new Set();
 const urls = {};           // host → соңғы суреттің objectURL
-const NAMES = { lock: "Бұғаттау", unlock: "Ашу", msg: "Хабарлама", open: "Сілтеме", block: "Ойын/сайт", wake: "Қосу", restart: "Қайта қосу", shutdown: "Өшіру", close: "Браузер мен ойындар жабылды", logoff: "Жүйеден шығу", collect: "Жұмыс сұралды" };
+const NAMES = { lock: "Бұғаттау", unlock: "Ашу", msg: "Хабарлама", open: "Сілтеме", block: "Ойын/сайт", wake: "Қосу", restart: "Қайта қосу", shutdown: "Өшіру", close: "Браузер мен ойындар жабылды", logoff: "Жүйеден шығу", collect: "Жұмыс сұралды", internet: "Интернет" };
 const MON = `<svg class="mon" viewBox="0 0 64 56" fill="none" aria-hidden="true"><rect x="3" y="3" width="58" height="38" rx="4" fill="currentColor" opacity=".9"/><rect x="9" y="9" width="46" height="26" rx="2" fill="#08142a" opacity=".35"/><rect x="26" y="41" width="12" height="7" fill="currentColor"/><rect x="16" y="48" width="32" height="5" rx="2" fill="currentColor"/></svg>`;
 
 function toast(text) {
@@ -280,7 +281,7 @@ function connect() {
   ws.onmessage = (e) => {
     if (typeof e.data !== "string") return frame(new Uint8Array(e.data));
     const d = JSON.parse(e.data);
-    if (d.t === "pcs" && d.room === room) { pcs = d.list; blockOn = d.block; render(); }
+    if (d.t === "pcs" && d.room === room) { pcs = d.list; blockOn = d.block; internetOff = !!d.internet_off; render(); }
     if (d.t === "file_got") { sending.got.add(d.host); toast(`Файлды алды: ${sending.got.size} / ${sending.total} компьютер`); }
     if (d.t === "collected") {
       collected.push(d); lastCollectDir = d.dir; $("openCollect").classList.remove("hidden");
@@ -312,6 +313,9 @@ function render() {
   const g = $("grid"); g.innerHTML = "";
   const online = pcs.filter(p => p.online).length, locked = pcs.filter(p => p.locked).length;
   $("stat").innerHTML = pcs.length ? `Қосулы: <b>${online}</b> / ${pcs.length}` + (locked ? ` · бұғатталған: ${locked}` : "") : "";
+  $("netBtn").setAttribute("aria-pressed", String(internetOff));
+  $("netBtn").textContent = internetOff ? "🌐 Интернетті ашу" : "🌐 Интернетті жабу";
+  if (internetOff) $("stat").innerHTML += " · <b style=\"color:#fca5a5\">интернет жабық</b>";
   $("blockBtn").setAttribute("aria-pressed", String(blockOn));
   $("blockBtn").textContent = blockOn ? "✅ Ойын мен сайттарды ашу" : "🚫 Ойын мен сайттарды жабу";
   $("selInfo").textContent = selected.size ? `Таңдалды: ${selected.size} компьютер` : "Команда барлық компьютерге";
@@ -380,6 +384,8 @@ async function run(action, hosts) {
     msg.text = "Назар аударыңыз! Мұғалімді тыңдаңыз.";
   } else if (action === "block") {
     msg.on = !blockOn; msg.hosts = null;
+  } else if (action === "internet") {
+    msg.on = internetOff; msg.hosts = null;  // жабық болса — ашамыз, ашық болса — жабамыз
   } else if (action === "shutdown" || action === "restart" || action === "logoff") {
     const q = { shutdown: "өшірілсін бе", restart: "қайта қосылсын ба", logoff: "жүйеден шығарылсын ба (сақталмаған жұмыс жоғалады)" };
     if (!(await confirmAsk(`${who} ${q[action]}?`))) return;

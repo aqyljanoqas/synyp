@@ -84,6 +84,13 @@ class SynypStore:
     def block(self, room: str) -> bool:
         return bool(self.data["rooms"].get(room, {}).get("block"))
 
+    def internet_off(self, room: str) -> bool:
+        return bool(self.data["rooms"].get(room, {}).get("net_off"))
+
+    def set_internet_off(self, room: str, off: bool) -> None:
+        self.data["rooms"][room]["net_off"] = bool(off)
+        self._save()
+
     def set_block(self, room: str, on: bool) -> None:
         self.data["rooms"][room]["block"] = bool(on)
         self._save()

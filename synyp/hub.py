@@ -108,10 +108,12 @@ class Hub:
     def status(self, room: str) -> dict:
         p = self.pcs(room)
         return {"total": len(p), "online": sum(x["online"] or x["sys"] for x in p),
-                "locked": sum(x["locked"] for x in p), "block": self.store.block(room)}
+                "locked": sum(x["locked"] for x in p), "block": self.store.block(room),
+                "internet_off": self.store.internet_off(room)}
 
     async def _push_pcs(self, room: str) -> None:
-        msg = {"t": "pcs", "room": room, "list": self.pcs(room), "block": self.store.block(room)}
+        msg = {"t": "pcs", "room": room, "list": self.pcs(room), "block": self.store.block(room),
+               "internet_off": self.store.internet_off(room)}
         for ws, c in list(self.consoles.items()):
             if c["watch"] == room:
                 await self._send(ws, msg)
@@ -160,6 +162,11 @@ class Hub:
                 ok_u = await self._send(a["user"], {"t": "block", "on": on, "procs": self.store.procs()})
                 ok_s = await self._send(a["sys"], {"t": "block", "on": on, "sites": self.store.sites()})
                 n += ok_u or ok_s
+        elif action == "internet":
+            off = not bool(on)
+            self.store.set_internet_off(room, off)
+            for h in [p["host"] for p in self.store.pcs_in(room)]:
+                n += await self._send(self._agent(h)["sys"], {"t": "internet", "on": not off})
         elif action in ("shutdown", "restart"):
             for h in targets:
                 a = self._agent(h)
@@ -230,6 +237,7 @@ class Hub:
                     a["locked"] = True
             else:
                 await self._send(ws, {"t": "block", "on": self.store.block(room), "sites": self.store.sites()})
+                await self._send(ws, {"t": "internet", "on": not self.store.internet_off(room)})
             await self._sync_thumbs()
             await self._push_pcs(room)
             async for msg in ws:
@@ -423,7 +431,8 @@ class Hub:
                     c["watch"] = str(d["room"])
                     await self._sync_thumbs()
                     await self._send(ws, {"t": "pcs", "room": c["watch"], "list": self.pcs(c["watch"]),
-                                          "block": self.store.block(c["watch"])})
+                                          "block": self.store.block(c["watch"]),
+                                          "internet_off": self.store.internet_off(c["watch"])})
                     for h, jpeg in list(self.thumbs.items()):
                         if self.agents.get(h, {}).get("room") == c["watch"]:
                             await ws.send_bytes(bytes([1, len(h.encode())]) + h.encode() + jpeg)

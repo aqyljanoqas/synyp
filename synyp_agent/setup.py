@@ -143,6 +143,7 @@ def uninstall() -> None:
     except OSError as e:
         log.warning("hosts тазаланбады: %s", e)
     _run(["netsh", "advfirewall", "firewall", "delete", "rule", "name=Synyp UDP 8091"])
+    _run(["netsh", "advfirewall", "firewall", "delete", "rule", "name=Synyp Internet Off"])  # интернет қайта ашылсын
     try:
         with open(CONFIG, encoding="utf-8") as f:
             student = json.load(f).get("student", "")

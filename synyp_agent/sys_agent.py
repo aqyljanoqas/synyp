@@ -68,12 +68,29 @@ def clear_student_policies(user: str) -> None:
         pass
 
 
+# Интернетті жабу: жергілікті желі (мұғалім компьютері, принтер) жұмыс істей береді, тек сыртқы мекенжайлар жабылады.
+INTERNET_RULE = "Synyp Internet Off"
+PUBLIC_V4 = ["1.0.0.0-9.255.255.255", "11.0.0.0-126.255.255.255", "128.0.0.0-169.253.255.255",
+             "169.255.0.0-172.15.255.255", "172.32.0.0-192.167.255.255", "192.169.0.0-223.255.255.255"]
+PUBLIC_V6 = ["2000::/3"]
+
+
+def internet_rule_args(off: bool) -> list[list[str]]:
+    cmds = [["netsh", "advfirewall", "firewall", "delete", "rule", f"name={INTERNET_RULE}"]]
+    if off:
+        cmds += [["netsh", "advfirewall", "set", "allprofiles", "state", "on"],
+                 ["netsh", "advfirewall", "firewall", "add", "rule", f"name={INTERNET_RULE}", "dir=out",
+                  "action=block", "profile=any", "enable=yes", "remoteip=" + ",".join(PUBLIC_V4 + PUBLIC_V6)]]
+    return cmds
+
+
 class SysAgent:
     def __init__(self, hosts_path: str = HOSTS, run=None):
         self.hosts_path = hosts_path
         self.run = run or (lambda args: subprocess.run(args, creationflags=NO_WINDOW, check=False))
         self.ws = None
         self.state = None
+        self.net_off = None
 
     def apply(self, on: bool, sites: list[str]) -> bool:
         with open(self.hosts_path, encoding="utf-8", errors="replace") as f:
@@ -94,6 +111,13 @@ class SysAgent:
                 changed = await asyncio.to_thread(self.apply, key[0], list(key[1]))
                 if changed:
                     log.info("сайттар %s", "жабылды" if key[0] else "ашылды")
+        elif d.get("t") == "internet":
+            off = not bool(d.get("on", True))
+            if off != self.net_off:
+                self.net_off = off
+                for cmd in internet_rule_args(off):
+                    await asyncio.to_thread(self.run, cmd)
+                log.info("интернет %s", "жабылды" if off else "ашылды")
         elif d.get("t") == "power" and d.get("action") in ("shutdown", "restart"):
             self.run(["shutdown", "/s" if d["action"] == "shutdown" else "/r", "/f", "/t", "5"])
 
