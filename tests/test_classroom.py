@@ -237,3 +237,126 @@ async def test_breaklock_rejects_bad_schedule(cenv):
     await c.send_json({"t": "cmd", "action": "breaklock", "on": True, "text": "қате"})
     assert (await next_json(c, "done"))["count"] == 0
     assert hub.status("1")["breaklock"] is False
+
+
+# ---------------- оқушы агенті ----------------
+class FakeUI:
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return lambda *a: self.calls.append((name, *a))
+
+
+def make_agent(ui, **kw):
+    from synyp_agent.user_agent import UserAgent
+    return UserAgent(ui=ui, capture=lambda w, q: b"", opener=lambda u: None, killer=lambda r: 0,
+                     power=lambda x: None, title=lambda: "", **kw)
+
+
+async def test_user_agent_routes_classroom_messages():
+    ui = FakeUI()
+    ran = []
+    a = make_agent(ui, launcher=ran.append, resolver=lambda t: f"C:/apps/{t}.exe")
+    await a.handle({"t": "hand_down"})
+    await a.handle({"t": "chat", "text": "Сәлем"})
+    await a.handle({"t": "timer", "seconds": 60, "text": "Тапсырма"})
+    await a.handle({"t": "poll", "id": "p1", "question": "Түсіндің бе?", "options": ["Иә", "Жоқ"]})
+    await a.handle({"t": "poll_close"})
+    await a.handle({"t": "register"})
+    await a.handle({"t": "run", "target": "thonny"})
+    names = [c[0] for c in ui.calls]
+    assert names == ["hand", "chat_in", "timer", "poll", "poll_close", "ask_name"]
+    assert ran == ["C:/apps/thonny.exe"]
+    await a.stop()
+
+
+async def test_user_agent_sends_student_events():
+    ui = FakeUI()
+    a = make_agent(ui)
+    sent = []
+
+    class WS:
+        async def send_json(self, d):
+            sent.append(d)
+
+    a.ws = WS()
+    await a.ui_event({"t": "hand", "up": True})
+    await a.ui_event({"t": "name", "name": "Аружан"})
+    await a.ui_event({"t": "answer", "id": "p1", "choice": 1})
+    await a.ui_event({"t": "evil", "x": 1})
+    assert [d["t"] for d in sent][:3] == ["hand", "name", "answer"] and all(d["t"] != "evil" for d in sent)
+    assert a.student == "Аружан"
+    await a._send_state()
+    assert sent[-1]["student"] == "Аружан"
+    await a.stop()
+
+
+def test_resolve_target(tmp_path):
+    from synyp_agent.apps import resolve_target
+    pf = tmp_path / "Program Files"
+    (pf / "Thonny").mkdir(parents=True)
+    (pf / "Thonny" / "thonny.exe").write_text("x")
+    (pf / "Scratch 3").mkdir()
+    (pf / "Scratch 3" / "Scratch 3.exe").write_text("x")
+    cls = tmp_path / "Сынып"
+    cls.mkdir()
+    (cls / "тапсырма.docx").write_text("x")
+    roots, folder = [str(pf)], str(cls)
+    assert resolve_target("thonny", roots, folder) == str(pf / "Thonny" / "thonny.exe")
+    assert resolve_target("Scratch", roots, folder) == str(pf / "Scratch 3" / "Scratch 3.exe")
+    assert resolve_target("https://bilimclass.kz", roots, folder) == "https://bilimclass.kz"
+    assert resolve_target("тапсырма.docx", roots, folder) == str(cls / "тапсырма.docx")
+    assert resolve_target("winword.exe", roots, folder) == "winword.exe"
+    assert resolve_target("inkscape", roots, folder) is None
+    assert resolve_target("..\\..\\evil.bat", roots, folder) is None
+
+
+def test_windows_to_close():
+    from synyp_agent.apps import windows_to_close
+    wins = [(10, "Thonny.exe"), (11, "chrome.exe"), (12, "explorer.exe"), (13, "synyp_user.exe"), (14, "python.exe")]
+    assert windows_to_close(wins, ["thonny.exe", "python.exe"]) == {11}
+    assert windows_to_close(wins, []) == {10, 11, 14}
+
+
+def test_set_mute_without_audio_is_safe():
+    from synyp_agent.apps import set_mute
+    assert set_mute(True) in (True, False)
+
+
+def test_student_windows_build():
+    """Оқушы экранындағы терезелер қатесіз құрылады (Windows-та тексеріледі)."""
+    import sys
+    if sys.platform != "win32":
+        pytest.skip("тек Windows")
+    tk = pytest.importorskip("tkinter")
+    from synyp_agent.user_agent import TkUI
+    try:
+        ui = TkUI()
+    except tk.TclError:
+        pytest.skip("экран жоқ")
+    events = []
+    ui.emit = events.append
+    try:
+        ui._w_bar()
+        ui._toggle_hand()
+        assert ui.hand_up and events[-1] == {"t": "hand", "up": True}
+        ui._w_hand(False)
+        ui._w_chat("Сәлем")
+        ui.chat_entry.insert(0, "Көмек керек")
+        ui._chat_send()
+        assert events[-1] == {"t": "chat", "text": "Көмек керек"}
+        ui._w_timer(90, "1-тапсырма")
+        ui._timer_tick()
+        assert "01:30" in ui.timer_label.cget("text") or "01:29" in ui.timer_label.cget("text")
+        ui._w_timer(0, "")
+        ui._w_poll("p1", "Түсіндің бе?", ["Иә", "Жоқ"])
+        ui._poll_pick("p1", 1, "Жоқ")
+        assert events[-1] == {"t": "answer", "id": "p1", "choice": 1}
+        ui._w_poll_close()
+        ui._w_ask_name()
+        assert ui.name_win is not None
+    finally:
+        ui.root.destroy()
