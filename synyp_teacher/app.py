@@ -51,7 +51,8 @@ async def start_server(settings: TeacherSettings, port: int = PORT,
     from synyp_teacher.caster import ScreenCaster, win_grab
     caster = ScreenCaster(None, grab=win_grab() if os.name == "nt" else (lambda: None))
     hub = Hub(settings.store, token=settings.token, local_trust=True, brand=settings.brand,
-              collect_dir=settings.collect_dir, caster=caster)
+              collect_dir=settings.collect_dir, caster=caster,
+              log_dir=os.path.join(os.path.dirname(settings.collect_dir), "Сынып журналы"))
     caster.push, caster.loop = hub.push_screen, asyncio.get_running_loop()
     runner = web.AppRunner(make_app(hub), access_log=None)
     await runner.setup()

@@ -117,12 +117,12 @@ class Hub(ClassroomMixin):
         p = self.pcs(room)
         return {"total": len(p), "online": sum(x["online"] or x["sys"] for x in p),
                 "locked": sum(x["locked"] for x in p), "block": self.store.block(room),
-                "internet_off": self.store.internet_off(room), "showing": room in self.showing,
+                "internet_off": self.store.internet_off(room), "showing": self._teacher_showing(room),
                 **self.room_flags(room)}
 
     async def _push_pcs(self, room: str) -> None:
         msg = {"t": "pcs", "room": room, "list": self.pcs(room), "block": self.store.block(room),
-               "internet_off": self.store.internet_off(room), "showing": room in self.showing,
+               "internet_off": self.store.internet_off(room), "showing": self._teacher_showing(room),
                **self.room_flags(room)}
         for ws, c in list(self.consoles.items()):
             if c["watch"] == room:
@@ -307,6 +307,10 @@ class Hub(ClassroomMixin):
                     await self._push_pcs(room)
         return ws
 
+    def _teacher_showing(self, room: str) -> bool:
+        st = self.showing.get(room)
+        return bool(st) and not st.get("source")
+
     def _internet_msg(self, room: str) -> dict:
         return {"t": "internet", "on": not self.store.internet_off(room),
                 "allow": list(self.store.room_extra(room).get("net_allow", []))}
@@ -407,6 +411,14 @@ class Hub(ClassroomMixin):
         await self._to_room(col["room"], {"t": "collected", "host": host, "count": count, "dir": col["dir"]})
         return web.json_response({"ok": True, "count": count})
 
+    async def open_logs(self, request: web.Request) -> web.Response:
+        if request.remote not in ("127.0.0.1", "::1") or not self.log_dir:
+            return web.json_response({"ok": False}, status=403)
+        os.makedirs(self.log_dir, exist_ok=True)
+        if os.name == "nt":
+            os.startfile(self.log_dir)  # noqa: S606 — мұғалімнің өз компьютерінде папканы ашу
+        return web.json_response({"ok": True, "dir": self.log_dir})
+
     async def open_collect(self, request: web.Request) -> web.Response:
         if request.remote not in ("127.0.0.1", "::1") or not self.last_collect:
             return web.json_response({"ok": False}, status=403)
@@ -506,7 +518,7 @@ class Hub(ClassroomMixin):
                     await self._send(ws, {"t": "pcs", "room": c["watch"], "list": self.pcs(c["watch"]),
                                           "block": self.store.block(c["watch"]),
                                           "internet_off": self.store.internet_off(c["watch"]),
-                                          "showing": c["watch"] in self.showing,
+                                          "showing": self._teacher_showing(c["watch"]),
                                           **self.room_flags(c["watch"])})
                     for h, jpeg in list(self.thumbs.items()):
                         if self.agents.get(h, {}).get("room") == c["watch"]:
@@ -572,6 +584,7 @@ def make_app(hub: Hub) -> web.Application:
         web.get("/api/brand", hub.brand_info),
         web.post("/api/send-file", hub.send_file),
         web.post("/api/open-collect", hub.open_collect),
+        web.post("/api/open-logs", hub.open_logs),
         web.get("/files/{fid}", hub.get_file),
         web.post("/collect/{cid}", hub.upload_collect),
         web.get("/brand/logo", hub.brand_logo),

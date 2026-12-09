@@ -146,13 +146,14 @@
       <button class="c-blue" id="sendFileBtn" type="button">📁 Файл жіберу</button>
       <button class="c-green" data-act="collect" type="button">📥 Жұмыстарды жинау</button>
       <button class="c-blue" data-act="close" type="button">✖ Браузер мен ойындарды жабу</button>
-      <button class="c-amber" id="netBtn" data-act="internet" aria-pressed="false" type="button">🌐 Интернетті жабу</button>
+      <button class="c-amber" id="netBtn" aria-pressed="false" type="button">🌐 Интернет</button>
       <button class="c-amber" id="blockBtn" data-act="block" aria-pressed="false" type="button">🚫 Ойын мен сайттарды жабу</button>
       <button class="c-green" data-act="wake" type="button">⚡ Қосу</button>
       <button class="c-blue" data-act="logoff" type="button">↩ Жүйеден шығу</button>
       <button class="c-blue" data-act="restart" type="button">🔄 Қайта қосу</button>
       <button class="c-red" data-act="shutdown" type="button">🔌 Өшіру</button>
     </div>
+    <div class="cmds cmds2" id="cmds2"></div>
   </div>
 </div>
 
@@ -200,6 +201,8 @@
 <script>
 const $ = (id) => document.getElementById(id);
 let me = null, room = null, ws = null, pcs = [], blockOn = false, internetOff = false, showing = false, liveHost = null;
+let flags = {};  // кабинеттің қосымша күйлері (таймер, дыбыс, бағдарламалар т.б.)
+const hooks = { msg: [], card: [], render: [] };  // classroom.js осы жерге қосылады
 const selected = new Set();
 const urls = {};           // host → соңғы суреттің objectURL
 const NAMES = { lock: "Бұғаттау", unlock: "Ашу", msg: "Хабарлама", open: "Сілтеме", block: "Ойын/сайт", wake: "Қосу", restart: "Қайта қосу", shutdown: "Өшіру", close: "Браузер мен ойындар жабылды", logoff: "Жүйеден шығу", collect: "Жұмыс сұралды", internet: "Интернет", show: "Экран көрсету" };
@@ -283,7 +286,8 @@ function connect() {
   ws.onmessage = (e) => {
     if (typeof e.data !== "string") return frame(new Uint8Array(e.data));
     const d = JSON.parse(e.data);
-    if (d.t === "pcs" && d.room === room) { pcs = d.list; blockOn = d.block; internetOff = !!d.internet_off; showing = !!d.showing; render(); }
+    if (d.t === "pcs" && d.room === room) { pcs = d.list; blockOn = d.block; internetOff = !!d.internet_off; showing = !!d.showing; flags = d; render(); }
+    for (const h of hooks.msg) h(d);
     if (d.t === "file_got") { sending.got.add(d.host); toast(`Файлды алды: ${sending.got.size} / ${sending.total} компьютер`); }
     if (d.t === "collected") {
       collected.push(d); lastCollectDir = d.dir; $("openCollect").classList.remove("hidden");
@@ -319,8 +323,9 @@ function render() {
   $("showBtn").textContent = showing ? "⏹ Көрсетуді тоқтату" : "📺 Экранымды көрсету";
   if (showing) $("stat").innerHTML += " · <b style=\"color:#fde68a\">экраныңыз көрсетілуде</b>";
   $("netBtn").setAttribute("aria-pressed", String(internetOff));
-  $("netBtn").textContent = internetOff ? "🌐 Интернетті ашу" : "🌐 Интернетті жабу";
+  $("netBtn").textContent = !internetOff ? "🌐 Интернет" : (flags.net_allow || []).length ? "🌐 Интернет: тек рұқсат етілгендер" : "🌐 Интернет жабық";
   if (internetOff) $("stat").innerHTML += " · <b style=\"color:#fca5a5\">интернет жабық</b>";
+  for (const h of hooks.render) h();
   $("blockBtn").setAttribute("aria-pressed", String(blockOn));
   $("blockBtn").textContent = blockOn ? "✅ Ойын мен сайттарды ашу" : "🚫 Ойын мен сайттарды жабу";
   $("selInfo").textContent = selected.size ? `Таңдалды: ${selected.size} компьютер` : "Команда барлық компьютерге";
@@ -340,13 +345,14 @@ function render() {
     card.querySelector(".check").setAttribute("aria-label", `${p.host} таңдау`);
     card.querySelector(".shot").setAttribute("aria-label", `${p.host} экранын үлкейту`);
     card.querySelector("img").dataset.host = p.host;
-    card.querySelector(".name").textContent = p.host;
-    card.querySelector(".ip").textContent = p.ip || "";
+    card.querySelector(".name").textContent = p.student || p.host;
+    card.querySelector(".ip").textContent = p.student ? `${p.host} · ${p.ip || ""}` : (p.ip || "");
     card.querySelector(".title").textContent = p.online ? (p.title || "") : "";
     card.querySelector(".title").title = p.title || "";
     if (p.online && urls[p.host]) card.querySelector("img").src = urls[p.host];
     card.querySelector(".check").onchange = (e) => { e.target.checked ? selected.add(p.host) : selected.delete(p.host); render(); };
     card.querySelector(".shot").onclick = () => p.online && openLive(p.host);
+    for (const h of hooks.card) h(card, p);
     g.appendChild(card);
   }
 }
@@ -500,5 +506,6 @@ for (const b of document.querySelectorAll("[data-one]"))
 
 start();
 </script>
+<script src="/static/classroom.js?v=1.1"></script>
 </body>
 </html>
