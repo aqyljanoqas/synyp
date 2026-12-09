@@ -410,3 +410,32 @@ def test_internet_ranges_skip_private_networks():
         assert not covered(ip), ip
     for ip in ("8.8.8.8", "1.1.1.1", "93.184.216.34", "172.32.0.1", "192.169.0.1", "100.100.1.1", "11.0.0.1"):
         assert covered(ip), ip
+
+
+def test_subtract_ips_opens_holes_for_allowed_sites():
+    import ipaddress
+
+    from synyp_agent.sys_agent import PUBLIC_V4, subtract_ips
+    ranges = subtract_ips(PUBLIC_V4, ["93.184.216.34", "8.8.8.8", "192.168.1.5"])
+
+    def covered(ip):
+        ip = ipaddress.ip_address(ip)
+        return any(ipaddress.ip_address(r.split("-")[0]) <= ip <= ipaddress.ip_address(r.split("-")[1]) for r in ranges)
+    assert not covered("93.184.216.34") and not covered("8.8.8.8")
+    assert covered("93.184.216.33") and covered("93.184.216.35") and covered("1.1.1.1")
+    assert not covered("192.168.1.5")
+
+
+async def test_sys_agent_allow_mode_resolves_sites():
+    from synyp_agent.sys_agent import SysAgent
+    calls = []
+    a = SysAgent(hosts_path="unused", run=lambda args: calls.append(args),
+                 resolve=lambda domains: {"bilimclass.kz": ["93.184.216.34"]}.get(domains[0], []) if domains else [])
+    await a.handle({"t": "internet", "on": False, "allow": ["bilimclass.kz"]})
+    adds = [c for c in calls if "add" in c]
+    assert len(adds) == 2  # TCP + UDP (DNS сұрауы ашық қалады)
+    tcp = [c for c in adds if "protocol=TCP" in c][0]
+    remote = [x for x in tcp if x.startswith("remoteip=")][0]
+    assert "93.184.216.33" in remote and "93.184.216.35" in remote
+    udp = [c for c in adds if "protocol=UDP" in c][0]
+    assert any(x.startswith("remoteport=") and "53" not in x.split("=")[1].split(",") for x in udp)

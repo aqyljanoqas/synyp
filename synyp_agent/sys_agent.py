@@ -75,18 +75,67 @@ PUBLIC_V4 = ["1.0.0.0-9.255.255.255", "11.0.0.0-126.255.255.255", "128.0.0.0-169
 PUBLIC_V6 = ["2000::/3"]
 
 
-def internet_rule_args(off: bool) -> list[list[str]]:
+def subtract_ips(ranges: list[str], ips: list[str]) -> list[str]:
+    """«a-b» диапазондарынан рұқсат етілген IPv4 мекенжайларын ойып алады."""
+    import ipaddress
+    cuts = sorted({int(ipaddress.IPv4Address(ip)) for ip in ips if _is_v4(ip)})
+    out = []
+    for r in ranges:
+        lo, hi = (int(ipaddress.IPv4Address(x)) for x in r.split("-"))
+        cur = lo
+        for c in cuts:
+            if c < cur or c > hi:
+                continue
+            if c > cur:
+                out.append((cur, c - 1))
+            cur = c + 1
+        if cur <= hi:
+            out.append((cur, hi))
+    return [f"{ipaddress.IPv4Address(a)}-{ipaddress.IPv4Address(b)}" for a, b in out]
+
+
+def _is_v4(ip: str) -> bool:
+    import ipaddress
+    try:
+        return isinstance(ipaddress.ip_address(ip), ipaddress.IPv4Address)
+    except ValueError:
+        return False
+
+
+def resolve_domains(domains: list[str]) -> list[str]:
+    import socket
+    ips = set()
+    for d in domains:
+        for name in (d, "www." + d):
+            try:
+                for info in socket.getaddrinfo(name, 443, socket.AF_INET):
+                    ips.add(info[4][0])
+            except OSError:
+                pass
+    return sorted(ips)
+
+
+def internet_rule_args(off: bool, allow_ips: list[str] | None = None) -> list[list[str]]:
     cmds = [["netsh", "advfirewall", "firewall", "delete", "rule", f"name={INTERNET_RULE}"]]
-    if off:
-        cmds += [["netsh", "advfirewall", "set", "allprofiles", "state", "on"],
-                 ["netsh", "advfirewall", "firewall", "add", "rule", f"name={INTERNET_RULE}", "dir=out",
-                  "action=block", "profile=any", "enable=yes", "remoteip=" + ",".join(PUBLIC_V4 + PUBLIC_V6)]]
+    if not off:
+        return cmds
+    cmds.append(["netsh", "advfirewall", "set", "allprofiles", "state", "on"])
+    base = ["netsh", "advfirewall", "firewall", "add", "rule", f"name={INTERNET_RULE}", "dir=out",
+            "action=block", "profile=any", "enable=yes"]
+    if allow_ips is None:
+        cmds.append(base + ["remoteip=" + ",".join(PUBLIC_V4 + PUBLIC_V6)])
+    else:  # тек рұқсат етілген сайттар: олардың мекенжайлары тесік, DNS (53-порт) ашық
+        remote = "remoteip=" + ",".join(subtract_ips(PUBLIC_V4, allow_ips) + PUBLIC_V6)
+        cmds.append(base + ["protocol=TCP", remote])
+        cmds.append(base + ["protocol=UDP", "remoteport=1-52,54-65535", remote])
     return cmds
 
 
 class SysAgent:
-    def __init__(self, hosts_path: str = HOSTS, run=None):
+    def __init__(self, hosts_path: str = HOSTS, run=None, resolve=None):
         self.hosts_path = hosts_path
+        self.resolve = resolve or resolve_domains
+        self.net_task = None
         self.run = run or (lambda args: subprocess.run(args, creationflags=NO_WINDOW, check=False))
         self.ws = None
         self.state = None
@@ -113,13 +162,35 @@ class SysAgent:
                     log.info("сайттар %s", "жабылды" if key[0] else "ашылды")
         elif d.get("t") == "internet":
             off = not bool(d.get("on", True))
-            if off != self.net_off:
-                self.net_off = off
-                for cmd in internet_rule_args(off):
-                    await asyncio.to_thread(self.run, cmd)
-                log.info("интернет %s", "жабылды" if off else "ашылды")
+            allow = [str(x) for x in d.get("allow", [])][:60] if off else []
+            key = (off, tuple(allow))
+            if key != self.net_off:
+                self.net_off = key
+                if self.net_task is not None:
+                    self.net_task.cancel()
+                    self.net_task = None
+                ips = await self._apply_internet(off, allow)
+                if off and allow:  # сайттардың IP-і өзгеруі мүмкін — 5 минут сайын жаңартамыз
+                    self.net_task = asyncio.create_task(self._refresh_allow(off, allow, ips))
+                log.info("интернет %s", ("тек рұқсат етілген сайттар: " + ", ".join(allow)) if allow
+                         else ("жабылды" if off else "ашылды"))
         elif d.get("t") == "power" and d.get("action") in ("shutdown", "restart"):
             self.run(["shutdown", "/s" if d["action"] == "shutdown" else "/r", "/f", "/t", "5"])
+
+    async def _apply_internet(self, off: bool, allow: list[str]) -> list[str]:
+        ips = await asyncio.to_thread(self.resolve, allow) if allow else None
+        for cmd in internet_rule_args(off, ips):
+            await asyncio.to_thread(self.run, cmd)
+        return ips or []
+
+    async def _refresh_allow(self, off: bool, allow: list[str], last: list[str]) -> None:
+        while True:
+            await asyncio.sleep(300)
+            ips = await asyncio.to_thread(self.resolve, allow)
+            if ips and ips != last:
+                last = ips
+                for cmd in internet_rule_args(off, ips):
+                    await asyncio.to_thread(self.run, cmd)
 
     async def guard_student(self, user: str, every: float = 30, apply=None) -> None:
         apply = apply or apply_student_policies
