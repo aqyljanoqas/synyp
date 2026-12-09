@@ -51,6 +51,10 @@ class UserAgent:
         self.block_on, self.procs = False, []
         self._thumbs = self._live = self._guard = self._state = None
 
+    async def handle_binary(self, data: bytes) -> None:
+        if data[:1] == b"\x03":  # мұғалім экранының кадры
+            self.ui.frame(data[1:])
+
     async def _receive_file(self, d: dict) -> None:
         import aiohttp
 
@@ -169,6 +173,11 @@ class UserAgent:
                 await asyncio.to_thread(self.inject, ev)
             except Exception as e:
                 log.warning("басқару командасы орындалмады: %s", e)
+        elif t == "show":
+            self.ui.show(bool(d.get("on")))
+        elif t == "brand":
+            if hasattr(self.ui, "set_school"):
+                self.ui.set_school(str(d.get("school", ""))[:80])
         elif t == "file":
             await self._receive_file(d)
         elif t == "collect":
@@ -340,6 +349,10 @@ class TkUI:
         self.root.withdraw()
         self.q: queue.Queue = queue.Queue()
         self.lock_win = None
+        self.show_win = None
+        self.school = ""
+        self.latest = None   # мұғалім экранының соңғы кадры (басқа ағыннан жазылады)
+        self.shown = None
         self.keys = KeyboardBlock()
         self.root.after(100, self._poll)
 
@@ -350,25 +363,82 @@ class TkUI:
     def message(self, text: str) -> None:
         self.q.put(("msg", text))
 
+    def show(self, on: bool) -> None:
+        self.q.put(("show", on))
+
+    def frame(self, data: bytes) -> None:
+        self.latest = data
+
+    def set_school(self, name: str) -> None:
+        self.school = name
+
     def _poll(self):
         try:
             while True:
                 item = self.q.get_nowait()
                 if item[0] == "lock":
                     self._lock(item[1], item[2])
+                elif item[0] == "show":
+                    self._show(item[1])
                 else:
                     self._message(item[1])
         except queue.Empty:
             pass
+        if self.show_win is not None:
+            self.show_win.attributes("-topmost", True)
+            self.show_win.lift()
         if self.lock_win is not None:  # үстінде тұрсын
             self.lock_win.attributes("-topmost", True)
             self.lock_win.lift()
             self.lock_win.focus_force()
         self.root.after(300, self._poll)
 
+    def _show(self, on: bool):
+        """Мұғалімнің экраны оқушы экранын толық жабады; пернетақта бұғатталады."""
+        tk = self.tk
+        self.keys.active = on or self.lock_win is not None
+        if not on:
+            if self.show_win is not None:
+                self.show_win.destroy()
+                self.show_win = None
+            self.latest = self.shown = None
+            return
+        if self.show_win is None:
+            w = tk.Toplevel(self.root)
+            w.overrideredirect(True)
+            w.geometry(f"{w.winfo_screenwidth()}x{w.winfo_screenheight()}+0+0")
+            w.configure(bg="black")
+            w.attributes("-topmost", True)
+            w.protocol("WM_DELETE_WINDOW", lambda: None)
+            self.show_label = tk.Label(w, bg="black", fg="white", font=("Segoe UI", 28, "bold"),
+                                       text="Мұғалімнің экраны жүктелуде…")
+            self.show_label.place(relx=0.5, rely=0.5, anchor="center")
+            self.show_win = w
+            self.root.after(50, self._render)
+
+    def _render(self):
+        if self.show_win is None:
+            return
+        data = self.latest
+        if data is not None and data is not self.shown:
+            self.shown = data
+            try:
+                import io
+
+                from PIL import Image, ImageTk
+                img = Image.open(io.BytesIO(data))
+                sw, sh = self.show_win.winfo_screenwidth(), self.show_win.winfo_screenheight()
+                scale = min(sw / img.width, sh / img.height)
+                img = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))), Image.BILINEAR)
+                self._photo = ImageTk.PhotoImage(img)
+                self.show_label.configure(image=self._photo, text="")
+            except Exception as e:
+                log.warning("кадр көрсетілмеді: %s", e)
+        self.root.after(40, self._render)
+
     def _lock(self, on: bool, text: str):
         tk = self.tk
-        self.keys.active = on
+        self.keys.active = on or self.show_win is not None
         if not on:
             if self.lock_win is not None:
                 self.lock_win.destroy()
@@ -388,7 +458,7 @@ class TkUI:
             self.lock_label = tk.Label(w, bg="#064a6b", fg="white", font=("Segoe UI", 44, "bold"),
                                        wraplength=w.winfo_screenwidth() - 200, justify="center")
             self.lock_label.place(relx=0.5, rely=0.45, anchor="center")
-            tk.Label(w, text="№53 мектеп · Сынып", bg="#064a6b", fg="#fec50c",
+            tk.Label(w, text=f"{self.school} · Сынып" if self.school else "Сынып", bg="#064a6b", fg="#fec50c",
                      font=("Segoe UI", 20, "bold")).place(relx=0.5, rely=0.9, anchor="center")
             self.lock_win = w
         self.lock_label.configure(text=text or "Назар аударыңыз! Мұғалімді тыңдаңыз.")

@@ -71,6 +71,7 @@
   .c-blue { background: var(--blue); } .c-blue:hover { background: var(--blue-d); }
   .c-amber { background: var(--amber); } .c-amber:hover { background: var(--amber-d); }
   .c-amber[aria-pressed="true"] { background: var(--red-d); }
+  #showBtn[aria-pressed="true"] { background: var(--yellow); color: #0a1730; }
   .cmds button { display: inline-flex; align-items: center; gap: 6px; }
   /* терезелер */
   dialog { border: 1px solid var(--line); border-radius: 16px; padding: 22px; width: min(520px, 92vw); background: var(--panel); color: var(--ink); }
@@ -139,6 +140,7 @@
     <div class="cmds">
       <button class="c-red" data-act="lock" type="button">🔒 Бұғаттау</button>
       <button class="c-green" data-act="unlock" type="button">🔓 Ашу</button>
+      <button class="c-amber" id="showBtn" data-act="show" aria-pressed="false" type="button">📺 Экранымды көрсету</button>
       <button class="c-blue" data-act="msg" type="button">💬 Хабарлама</button>
       <button class="c-blue" data-act="open" type="button">🌐 Сілтеме жіберу</button>
       <button class="c-blue" id="sendFileBtn" type="button">📁 Файл жіберу</button>
@@ -197,10 +199,10 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let me = null, room = null, ws = null, pcs = [], blockOn = false, internetOff = false, liveHost = null;
+let me = null, room = null, ws = null, pcs = [], blockOn = false, internetOff = false, showing = false, liveHost = null;
 const selected = new Set();
 const urls = {};           // host → соңғы суреттің objectURL
-const NAMES = { lock: "Бұғаттау", unlock: "Ашу", msg: "Хабарлама", open: "Сілтеме", block: "Ойын/сайт", wake: "Қосу", restart: "Қайта қосу", shutdown: "Өшіру", close: "Браузер мен ойындар жабылды", logoff: "Жүйеден шығу", collect: "Жұмыс сұралды", internet: "Интернет" };
+const NAMES = { lock: "Бұғаттау", unlock: "Ашу", msg: "Хабарлама", open: "Сілтеме", block: "Ойын/сайт", wake: "Қосу", restart: "Қайта қосу", shutdown: "Өшіру", close: "Браузер мен ойындар жабылды", logoff: "Жүйеден шығу", collect: "Жұмыс сұралды", internet: "Интернет", show: "Экран көрсету" };
 const MON = `<svg class="mon" viewBox="0 0 64 56" fill="none" aria-hidden="true"><rect x="3" y="3" width="58" height="38" rx="4" fill="currentColor" opacity=".9"/><rect x="9" y="9" width="46" height="26" rx="2" fill="#08142a" opacity=".35"/><rect x="26" y="41" width="12" height="7" fill="currentColor"/><rect x="16" y="48" width="32" height="5" rx="2" fill="currentColor"/></svg>`;
 
 function toast(text) {
@@ -281,7 +283,7 @@ function connect() {
   ws.onmessage = (e) => {
     if (typeof e.data !== "string") return frame(new Uint8Array(e.data));
     const d = JSON.parse(e.data);
-    if (d.t === "pcs" && d.room === room) { pcs = d.list; blockOn = d.block; internetOff = !!d.internet_off; render(); }
+    if (d.t === "pcs" && d.room === room) { pcs = d.list; blockOn = d.block; internetOff = !!d.internet_off; showing = !!d.showing; render(); }
     if (d.t === "file_got") { sending.got.add(d.host); toast(`Файлды алды: ${sending.got.size} / ${sending.total} компьютер`); }
     if (d.t === "collected") {
       collected.push(d); lastCollectDir = d.dir; $("openCollect").classList.remove("hidden");
@@ -313,6 +315,9 @@ function render() {
   const g = $("grid"); g.innerHTML = "";
   const online = pcs.filter(p => p.online).length, locked = pcs.filter(p => p.locked).length;
   $("stat").innerHTML = pcs.length ? `Қосулы: <b>${online}</b> / ${pcs.length}` + (locked ? ` · бұғатталған: ${locked}` : "") : "";
+  $("showBtn").setAttribute("aria-pressed", String(showing));
+  $("showBtn").textContent = showing ? "⏹ Көрсетуді тоқтату" : "📺 Экранымды көрсету";
+  if (showing) $("stat").innerHTML += " · <b style=\"color:#fde68a\">экраныңыз көрсетілуде</b>";
   $("netBtn").setAttribute("aria-pressed", String(internetOff));
   $("netBtn").textContent = internetOff ? "🌐 Интернетті ашу" : "🌐 Интернетті жабу";
   if (internetOff) $("stat").innerHTML += " · <b style=\"color:#fca5a5\">интернет жабық</b>";
@@ -384,6 +389,9 @@ async function run(action, hosts) {
     msg.text = "Назар аударыңыз! Мұғалімді тыңдаңыз.";
   } else if (action === "block") {
     msg.on = !blockOn; msg.hosts = null;
+  } else if (action === "show") {
+    msg.on = !showing;
+    if (!showing && !me.local) toast("Мұғалім компьютерінің экраны көрсетіледі");
   } else if (action === "internet") {
     msg.on = internetOff; msg.hosts = null;  // жабық болса — ашамыз, ашық болса — жабамыз
   } else if (action === "shutdown" || action === "restart" || action === "logoff") {

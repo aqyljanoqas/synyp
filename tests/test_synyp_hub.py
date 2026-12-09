@@ -153,7 +153,7 @@ async def test_hub_api_for_bot(env):
     u = await agent(client, "PC-01")
     await asyncio.sleep(0.05)
     st = hub.status("1")
-    assert st == {"total": 1, "online": 1, "locked": 0, "block": False, "internet_off": False}
+    assert st == {"total": 1, "online": 1, "locked": 0, "block": False, "internet_off": False, "showing": False}
     n = await hub.command("1", "lock")
     assert n == 1 and (await next_json(u, "lock"))["on"] is True
     assert hub.status("1")["locked"] == 1

@@ -88,6 +88,8 @@ async def serve_forever(cfg: dict, kind: str, agent) -> None:
                                 await agent.handle(json.loads(msg.data))
                             except Exception:
                                 log.exception("команда орындалмады")
+                        elif msg.type == aiohttp.WSMsgType.BINARY and hasattr(agent, "handle_binary"):
+                            await agent.handle_binary(msg.data)
                     if ws.close_code == 4001:
                         log.error("орталық қабылдамады: кабинет атауы не құпиясөзі сәйкес емес — "
                                   "«Сынып-Оқушы» орнатқышын дұрыс құпиясөзбен қайта іске қосыңыз")
