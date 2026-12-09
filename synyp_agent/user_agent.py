@@ -599,7 +599,7 @@ class TkUI:
         self.hand_up = up
         if self.bar is not None:
             self.hand_btn.configure(text="✋ Қолым көтерулі" if up else "✋ Сұрақ бар",
-                                    bg="#fec50c" if up else "#2563eb", fg="#0a1730" if up else "white")
+                                    bg="#f5d565" if up else "#f1f3ea", fg="#1d2a20")
 
     # ---------------- чат ----------------
     def _w_chat_open(self):

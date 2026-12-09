@@ -127,7 +127,7 @@ async def test_server_serves_console_and_announces(tmp_path):
         port = runner.addresses[0][1]
         from aiohttp import ClientSession
         async with ClientSession() as c:
-            assert "СЫНЫП" in await (await c.get(f"http://127.0.0.1:{port}/")).text()
+            assert "Сынып" in await (await c.get(f"http://127.0.0.1:{port}/")).text()
         data = await asyncio.wait_for(asyncio.get_running_loop().sock_recv(rx, 2048), 3)
         assert parse_beacon(data) == {"room": "Каб-1", "port": port, "id": parse_beacon(data)["id"]}
     finally:
