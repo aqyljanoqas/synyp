@@ -4,6 +4,9 @@ if "--selftest" in sys.argv:  # CI: жиналған .exe ішінде барл�
     try:
         import synyp_agent.user_agent  # noqa: F401
         import synyp.hub  # noqa: F401
+        from synyp.auth import derive_keys, hub_sign, hub_verify  # шифрлау кітапханасы да жиналды ма
+        _k = derive_keys("selftest", "selftest")
+        assert hub_verify(_k["hub_pub"], hub_sign(_k["hub_seed"], "a", "b", "c"), "a", "b", "c")
         import synyp_agent.apps  # noqa: F401
         import synyp_agent.files  # noqa: F401
         from PIL import ImageTk  # noqa: F401

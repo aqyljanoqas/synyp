@@ -56,6 +56,7 @@ class UserAgent:
         self.apps_on, self.apps_allow = False, []
         self._warned: dict[str, float] = {}
         self.base_url = self.token = ""  # serve_forever қояды: файл алмасу үшін
+        self.ssl = None  # мұғалім сертификатының ізі (тек сол серверге қосыламыз)
         self.ws = None
         self.locked = False
         self.block_on, self.procs = False, []
@@ -95,7 +96,7 @@ class UserAgent:
         path = files.unique_path(folder, files.safe_name(str(d.get("name", ""))))
         url = f"{self.base_url}{d['path']}"
         async with aiohttp.ClientSession() as session:
-            async with session.get(url, params={"sig": sign(self.token, "file", d["id"])}) as r:
+            async with session.get(url, params={"sig": sign(self.token, "file", d["id"])}, ssl=self.ssl or False) as r:
                 r.raise_for_status()
                 with open(path + ".part", "wb") as f:
                     async for chunk in r.content.iter_chunked(1 << 20):
@@ -119,7 +120,7 @@ class UserAgent:
         data, count = await asyncio.to_thread(files.build_collect_zip, folder)
         host = socket.gethostname()
         async with aiohttp.ClientSession() as session:
-            async with session.post(f"{self.base_url}{d['path']}", data=data,
+            async with session.post(f"{self.base_url}{d['path']}", data=data, ssl=self.ssl or False,
                                     params={"host": host, "sig": sign(self.token, "up", d["id"], host)}) as r:
                 r.raise_for_status()
         log.info("жұмыс жіберілді: %s файл", count)

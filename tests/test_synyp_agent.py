@@ -132,7 +132,8 @@ async def test_real_agent_talks_to_real_hub(tmp_path):
     ui = FakeUI()
     agent = UserAgent(ui=ui, capture=lambda w, q: b"\xff\xd8X", opener=lambda u: None,
                       killer=lambda r: 0, power=lambda a: None, title=lambda: "Word")
-    cfg = {"hub": "127.0.0.1", "port": client.port, "room": "2", "token": tok}
+    from synyp.auth import hub_public
+    cfg = {"hub": "127.0.0.1", "port": client.port, "room": "2", "token": tok, "hub_pub": hub_public(hub.hub_seed)}
     task = asyncio.create_task(serve_forever(cfg, "user", agent))
     try:
         for _ in range(50):
@@ -174,7 +175,9 @@ async def test_serve_forever_logs_wrong_token(tmp_path, caplog):
         async def handle(self, d):
             pass
 
-    cfg = {"hub": "127.0.0.1", "port": client.port, "room": "1", "token": derive_token("wrong", "1")}
+    from synyp.auth import hub_public
+    cfg = {"hub": "127.0.0.1", "port": client.port, "room": "1", "token": derive_token("wrong", "1"),
+           "hub_pub": hub_public(hub.hub_seed)}
     caplog.set_level(logging.INFO, logger="synyp")
     task = asyncio.create_task(serve_forever(cfg, "user", Dummy()))
     try:
@@ -363,7 +366,8 @@ async def test_agent_finds_hub_by_room_name(tmp_path, monkeypatch):
         async def handle(self, d):
             pass
 
-    cfg = {"room_name": "Информатика-1", "room": "1", "token": tok}
+    from synyp.auth import hub_public
+    cfg = {"room_name": "Информатика-1", "room": "1", "token": tok, "hub_pub": hub_public(hub.hub_seed)}
     task = asyncio.create_task(serve_forever(cfg, "sys", Dummy()))
     try:
         for _ in range(60):

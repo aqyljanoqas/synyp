@@ -1,7 +1,7 @@
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from synyp.auth import derive_token
+from synyp.auth import derive_keys, derive_token
 from synyp.hub import Hub, make_app
 from synyp.store import SynypStore
 from synyp_teacher.settings import TeacherSettings
@@ -23,6 +23,7 @@ def test_settings_configure_and_reload(tmp_path):
     s.configure("  Информатика 1 ", "құпиясөз1", "№7 мектеп")
     assert s.configured and s.room_name == "Информатика 1" and s.school == "№7 мектеп"
     assert s.token == derive_token("құпиясөз1", "Информатика 1")
+    assert s.hub_seed == derive_keys("құпиясөз1", "Информатика 1")["hub_seed"]
     assert s.store.check_password("1", "құпиясөз1")
     assert s.store.room_name("1") == "Информатика 1"
     again = TeacherSettings(str(tmp_path))
@@ -122,12 +123,18 @@ async def test_server_serves_console_and_announces(tmp_path):
     rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     rx.bind(("127.0.0.1", bport))
     rx.setblocking(False)
-    runner, tasks = await start_server(s, port=0, beacon_targets=(("127.0.0.1", bport),))
+    runner, tasks = await start_server(s, port=0, local_port=0, beacon_targets=(("127.0.0.1", bport),))
     try:
-        port = runner.addresses[0][1]
-        from aiohttp import ClientSession
+        port, local = runner.addresses[0][1], runner.addresses[1][1]
+        from aiohttp import ClientError, ClientSession
         async with ClientSession() as c:
-            assert "Сынып" in await (await c.get(f"http://127.0.0.1:{port}/")).text()
+            # желіге — тек HTTPS (шифрланған)
+            assert "Сынып" in await (await c.get(f"https://127.0.0.1:{port}/", ssl=False)).text()
+            with pytest.raises(ClientError):
+                await c.get(f"http://127.0.0.1:{port}/")
+            # мұғалімнің өз компьютеріндегі пульт — жергілікті HTTP
+            assert "Сынып" in await (await c.get(f"http://127.0.0.1:{local}/")).text()
+        assert runner.addresses[1][0] == "127.0.0.1"
         data = await asyncio.wait_for(asyncio.get_running_loop().sock_recv(rx, 2048), 3)
         assert parse_beacon(data) == {"room": "Каб-1", "port": port, "id": parse_beacon(data)["id"]}
     finally:
@@ -168,3 +175,12 @@ def test_tray_icon_builds():
         pystray.MenuItem("Пультті ашу", lambda i, it: None, default=True),
         pystray.MenuItem("Шығу", lambda i, it: None)))
     assert icon.menu is not None
+
+
+def test_old_settings_without_teacher_key_must_be_reconfigured(tmp_path):
+    """Ескі нұсқаның баптауы (тек ортақ кілт) — қайта баптауды сұрайды."""
+    import json
+    (tmp_path / "settings.json").write_text(json.dumps({"room_name": "Каб", "school": "", "token": "ab" * 32}),
+                                            encoding="utf-8")
+    s = TeacherSettings(str(tmp_path))
+    assert not s.configured and s.room_name == "Каб"

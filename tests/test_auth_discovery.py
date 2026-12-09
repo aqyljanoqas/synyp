@@ -4,7 +4,7 @@ import socket
 
 import pytest
 
-from synyp.auth import agent_proof, derive_token, hub_proof, new_nonce, norm_room
+from synyp.auth import agent_proof, derive_token, new_nonce, norm_room
 from synyp.discovery import BEACON_PORT, make_beacon, parse_beacon
 
 
@@ -25,9 +25,9 @@ def test_proofs_differ_by_direction_and_nonce():
     tok = derive_token("pw", "r")
     a, b = new_nonce(), new_nonce()
     assert a != b and len(a) >= 16
-    assert hub_proof(tok, a, b) != agent_proof(tok, a, b)
-    assert hub_proof(tok, a, b) != hub_proof(tok, b, a)
-    assert hub_proof(tok, a, b) == hub_proof(tok, a, b)
+    assert agent_proof(tok, a, b) != agent_proof(tok, b, a)
+    assert agent_proof(tok, a, b, "fp1") != agent_proof(tok, a, b, "fp2")
+    assert agent_proof(tok, a, b) == agent_proof(tok, a, b)
 
 
 def test_beacon_roundtrip_and_rejects_garbage():

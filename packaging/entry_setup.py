@@ -4,6 +4,8 @@ if "--selftest" in sys.argv:  # CI: жиналған .exe ішінде барл�
     try:
         import synyp_agent.setup  # noqa: F401
         import synyp.hub  # noqa: F401
+        from synyp.auth import derive_keys
+        derive_keys("selftest", "selftest")
     except Exception:
         sys.exit(3)
     sys.exit(0)

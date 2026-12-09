@@ -6,6 +6,7 @@
 Пульт — браузердегі бет (/), WebSocket арқылы.
 """
 import asyncio
+import hashlib
 import hmac
 import json
 import logging
@@ -21,7 +22,7 @@ from aiohttp import WSMsgType, web
 
 from synyp import wol
 from synyp.classroom import ClassroomMixin, clean_domains
-from synyp.auth import agent_proof, hub_proof, new_nonce, same, sign
+from synyp.auth import agent_proof, hub_sign, new_nonce, same, sign
 from synyp.files import safe_extract
 
 log = logging.getLogger(__name__)
@@ -68,9 +69,15 @@ def clean_input(ev) -> dict | None:
 
 class Hub(ClassroomMixin):
     def __init__(self, store, token: str, admin_password: str = "", wake=wol.wake, local_trust: bool = False,
-                 brand=None, collect_dir: str = "", caster=None, log_dir: str = ""):
+                 brand=None, collect_dir: str = "", caster=None, log_dir: str = "", hub_seed: str | None = None,
+                 cert_fp: str = ""):
         self.store, self.token, self.admin, self.wake = store, token, admin_password, wake
         self.local_trust = local_trust  # мұғалім компьютерінің өзінен (127.0.0.1) құпиясөзсіз кіру
+        # мұғалімнің жеке кілті (оқушы компьютерлерінде жоқ) және TLS сертификатының ізі
+        self.hub_seed = hub_seed or hashlib.sha256(("synyp-test-seed|" + (token or "")).encode()).hexdigest()
+        self.cert_fp = cert_fp
+        self.fails: dict[str, list[float]] = {}
+        self.login_delay = 0.5
         self.collect_dir = collect_dir or os.path.join(tempfile.gettempdir(), "synyp-collect")
         self.outbox: dict[str, dict] = {}       # мұғалім жіберген файлдар
         self.collections: dict[str, dict] = {}  # жұмыс жинау сеанстары
@@ -238,13 +245,13 @@ class Hub(ClassroomMixin):
             await ws.close(code=4001, message=b"bad handshake")
             return ws
         b_nonce = new_nonce()
-        await ws.send_json({"t": "challenge", "n": b_nonce, "proof": hub_proof(self.token, a_nonce, b_nonce)})
+        await ws.send_json({"t": "challenge", "n": b_nonce, "sig": hub_sign(self.hub_seed, a_nonce, b_nonce, self.cert_fp)})
         host = kind = room = None
         try:
             first = await asyncio.wait_for(ws.receive(), 15)
             hello = json.loads(first.data) if first.type == WSMsgType.TEXT else {}
             host, kind, room = str(hello.get("host", ""))[:64], hello.get("kind"), str(hello.get("room", ""))
-            if hello.get("t") != "hello" or not same(hello.get("auth", ""), agent_proof(self.token, a_nonce, b_nonce)):
+            if hello.get("t") != "hello" or not same(hello.get("auth", ""), agent_proof(self.token, a_nonce, b_nonce, self.cert_fp)):
                 log.warning("«Сынып»: %s (%s) қабылданбады — кабинет атауы не құпиясөзі сәйкес емес",
                             host or "?", request.remote)
                 host = kind = None
@@ -452,17 +459,26 @@ class Hub(ClassroomMixin):
         except ValueError:
             body = {}
         room, pw = str(body.get("room", "")), str(body.get("password", ""))
+        ip, now = request.remote or "?", time.time()
+        recent = [t for t in self.fails.get(ip, []) if now - t < 600]
+        self.fails[ip] = recent
+        if len(recent) >= 5:  # 10 минутта 5 қате — уақытша бұғаттау
+            return web.json_response({"ok": False, "error": "Қате құпиясөз тым көп енгізілді. 10 минуттан кейін қайталаңыз."},
+                                     status=429)
         if (self.admin and hmac.compare_digest(pw.encode(), self.admin.encode())) or self.store.check_admin(pw):
             rooms = {"*"}
         elif self.store.check_password(room, pw):
             rooms = {room}
         else:
-            await asyncio.sleep(0.5)  # құпиясөзді іріктеуді баяулату
+            self.fails[ip].append(now)
+            log.warning("«Сынып»: пультке қате құпиясөз (%s)", ip)
+            await asyncio.sleep(self.login_delay)  # құпиясөзді іріктеуді баяулату
             return web.json_response({"ok": False, "error": "Құпиясөз қате"}, status=403)
+        self.fails.pop(ip, None)
         sid = secrets.token_urlsafe(24)
         self.sessions[sid] = rooms
         resp = web.json_response({"ok": True, **self._me(rooms)})
-        resp.set_cookie(COOKIE, sid, httponly=True, samesite="Strict", max_age=12 * 3600)
+        resp.set_cookie(COOKIE, sid, httponly=True, samesite="Strict", max_age=12 * 3600, secure=request.secure)
         return resp
 
     def _me(self, rooms: set) -> dict:
@@ -475,7 +491,7 @@ class Hub(ClassroomMixin):
             sid = secrets.token_urlsafe(24)
             self.sessions[sid] = rooms = {r["id"] for r in self.store.rooms()}
             resp = web.json_response({"ok": True, "local": True, **self._me(rooms)})
-            resp.set_cookie(COOKIE, sid, httponly=True, samesite="Strict", max_age=12 * 3600)
+            resp.set_cookie(COOKIE, sid, httponly=True, samesite="Strict", max_age=12 * 3600, secure=request.secure)
             return resp
         if not rooms:
             return web.json_response({"ok": False}, status=401)

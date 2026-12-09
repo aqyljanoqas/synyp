@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from synyp.auth import derive_token
+from synyp.auth import derive_keys
 
 DATA = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "Synyp")
 CONFIG = os.path.join(DATA, "config.json")
@@ -22,8 +22,9 @@ def write_config(path: str, room: str, password: str, student: str = "") -> None
         raise ValueError("Кабинет атауы бос")
     if len(password or "") < 6:
         raise ValueError("Құпиясөз кемінде 6 таңба")
-    cfg = {"room_name": room, "room": "1", "port": 8090, "hub": "",
-           "token": derive_token(password, room), "student": student}
+    keys = derive_keys(password, room)  # мұғалімнің жеке кілті (hub_seed) мұнда жазылмайды
+    cfg = {"room_name": room, "room": "1", "port": 8090, "hub": "", "tls": True,
+           "token": keys["token"], "hub_pub": keys["hub_pub"], "student": student}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=1)

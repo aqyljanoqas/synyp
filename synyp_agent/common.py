@@ -19,7 +19,17 @@ def load_config(path: str = DEFAULT_CONFIG) -> dict:
 
 
 def ws_url(cfg: dict) -> str:
-    return f"ws://{cfg['hub']}:{cfg['port']}/ws/agent"
+    return f"{'wss' if cfg.get('tls') else 'ws'}://{cfg['hub']}:{cfg['port']}/ws/agent"
+
+
+def peer_fingerprint(ws) -> str:
+    """TLS сертификатының sha256 ізі (TLS жоқ болса — бос жол)."""
+    import hashlib
+    obj = ws.get_extra_info("ssl_object")
+    if obj is None:
+        return ""
+    der = obj.getpeercert(binary_form=True)
+    return hashlib.sha256(der).hexdigest() if der else ""
 
 
 def identity(cfg: dict) -> dict:
@@ -59,27 +69,31 @@ async def _locate(cfg: dict) -> None:
 
 async def serve_forever(cfg: dict, kind: str, agent) -> None:
     """Орталықты тауып, бір-бірін тексеріп, командаларды agent.handle-ға береді. Үзілсе — қайта қосылады."""
-    from synyp.auth import agent_proof, hub_proof, new_nonce, same
+    from synyp.auth import agent_proof, hub_verify, new_nonce
     delay = 2
     while True:
         try:
             await _locate(cfg)
             a_nonce = new_nonce()
             async with aiohttp.ClientSession() as session:
-                async with session.ws_connect(ws_url(cfg), headers={"X-Synyp-Nonce": a_nonce},
+                async with session.ws_connect(ws_url(cfg), headers={"X-Synyp-Nonce": a_nonce}, ssl=False,
                                               heartbeat=30, max_msg_size=8 * 1024 * 1024) as ws:
+                    # Сертификатты өзіміз тексереміз: мұғалімнің қолтаңбасы осы сертификаттың ізіне байланған.
+                    fp = peer_fingerprint(ws)
                     first = await asyncio.wait_for(ws.receive(), 15)
                     ch = json.loads(first.data) if first.type == aiohttp.WSMsgType.TEXT else {}
-                    if ch.get("t") != "challenge" or \
-                            not same(ch.get("proof", ""), hub_proof(cfg["token"], a_nonce, str(ch.get("n", "")))):
-                        log.error("бөтен орталық: кабинет құпиясөзін білмейді — командалары орындалмайды")
+                    if ch.get("t") != "challenge" or not cfg.get("hub_pub") or \
+                            not hub_verify(cfg["hub_pub"], str(ch.get("sig", "")), a_nonce, str(ch.get("n", "")), fp):
+                        log.error("бөтен орталық: мұғалімнің кілтімен қол қойылмаған — командалары орындалмайды")
                         delay = 30
                         raise _Rejected
                     await ws.send_json({"t": "hello", "kind": kind, **identity(cfg),
-                                        "auth": agent_proof(cfg["token"], a_nonce, ch["n"])})
+                                        "auth": agent_proof(cfg["token"], a_nonce, ch["n"], fp)})
                     agent.ws = ws
                     if hasattr(agent, "base_url"):
-                        agent.base_url, agent.token = f"http://{cfg['hub']}:{cfg['port']}", cfg["token"]
+                        agent.base_url = f"{'https' if fp else 'http'}://{cfg['hub']}:{cfg['port']}"
+                        agent.token = cfg["token"]
+                        agent.ssl = aiohttp.Fingerprint(bytes.fromhex(fp)) if fp else None
                     delay = 2
                     log.info("орталыққа қосылды")
                     async for msg in ws:

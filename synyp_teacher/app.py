@@ -15,7 +15,8 @@ from synyp.discovery import BEACON_PORT, announce_forever
 from synyp.hub import Hub, make_app
 from synyp_teacher.settings import TeacherSettings
 
-PORT = 8090
+PORT = 8090        # желі үшін: HTTPS (оқушы компьютерлері, телефон)
+LOCAL_PORT = 8089  # тек осы компьютерден: пульт терезесі
 log = logging.getLogger("synyp")
 
 
@@ -46,26 +47,34 @@ def save_logo(src: str, dst: str) -> None:
         im.save(dst, "PNG")
 
 
-async def start_server(settings: TeacherSettings, port: int = PORT,
+async def start_server(settings: TeacherSettings, port: int = PORT, local_port: int = LOCAL_PORT,
                        beacon_targets=(("255.255.255.255", BEACON_PORT),)):
+    import ssl
+
     from synyp_teacher.caster import ScreenCaster, win_grab
+    from synyp_teacher.tlscert import ensure_cert
+    cert, key, fp = ensure_cert(settings.folder)
     caster = ScreenCaster(None, grab=win_grab() if os.name == "nt" else (lambda: None))
     hub = Hub(settings.store, token=settings.token, local_trust=True, brand=settings.brand,
-              collect_dir=settings.collect_dir, caster=caster,
+              collect_dir=settings.collect_dir, caster=caster, hub_seed=settings.hub_seed, cert_fp=fp,
               log_dir=os.path.join(os.path.dirname(settings.collect_dir), "Сынып журналы"))
     caster.push, caster.loop = hub.push_screen, asyncio.get_running_loop()
+    ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(cert, key)
     runner = web.AppRunner(make_app(hub), access_log=None)
     await runner.setup()
-    await web.TCPSite(runner, "0.0.0.0", port).start()
+    await web.TCPSite(runner, "0.0.0.0", port, ssl_context=ctx).start()   # желі: тек шифрланған
+    await web.TCPSite(runner, "127.0.0.1", local_port).start()            # өз компьютері: пульт терезесі
     real_port = runner.addresses[0][1]
     hub_id = secrets.token_hex(6)
     beacon = asyncio.create_task(announce_forever(lambda: settings.room_name, real_port, hub_id,
                                                   targets=beacon_targets))
-    log.info("«%s» орталығы іске қосылды, порт %s", settings.room_name, real_port)
+    log.info("«%s» орталығы іске қосылды: https порт %s", settings.room_name, real_port)
     return runner, [beacon]
 
 
-def already_running(port: int = PORT) -> bool:
+def already_running(port: int = LOCAL_PORT) -> bool:
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.5):
             return True
@@ -73,7 +82,7 @@ def already_running(port: int = PORT) -> bool:
         return False
 
 
-def open_console(port: int = PORT) -> None:
+def open_console(port: int = LOCAL_PORT) -> None:
     url = f"http://127.0.0.1:{port}/"
     if os.name == "nt":
         try:  # Edge-тің «қосымша» терезесі: мекенжай жолы жоқ, бөлек бағдарлама сияқты

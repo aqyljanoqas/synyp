@@ -4,7 +4,7 @@ import json
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from synyp.auth import agent_proof, derive_token, hub_proof, new_nonce
+from synyp.auth import agent_proof, derive_token, hub_public, hub_verify, new_nonce
 from synyp.hub import Hub, make_app
 from synyp.store import SynypStore
 
@@ -227,11 +227,11 @@ def test_clean_input():
 
 
 async def test_hub_proves_it_knows_the_room_key(env):
-    client, *_ = env
+    client, hub, *_ = env
     a = new_nonce()
     ws = await client.ws_connect("/ws/agent", headers={"X-Synyp-Nonce": a})
     ch = await next_json(ws, "challenge")
-    assert ch["proof"] == hub_proof(TOKEN, a, ch["n"])
+    assert hub_verify(hub_public(hub.hub_seed), ch["sig"], a, ch["n"], "")
     assert TOKEN not in json.dumps(ch)
 
 

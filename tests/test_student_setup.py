@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from synyp.auth import derive_token
+from synyp.auth import derive_keys
 from synyp_agent import setup
 
 
@@ -11,8 +11,9 @@ def test_config_holds_key_not_password(tmp_path):
     path = tmp_path / "config.json"
     setup.write_config(str(path), "  Информатика 1 ", "құпиясөз1", student="Oqushy")
     cfg = json.loads(path.read_text(encoding="utf-8"))
-    assert cfg == {"room_name": "Информатика 1", "room": "1", "port": 8090, "hub": "",
-                   "token": derive_token("құпиясөз1", "Информатика 1"), "student": "Oqushy"}
+    k = derive_keys("құпиясөз1", "Информатика 1")
+    assert cfg == {"room_name": "Информатика 1", "room": "1", "port": 8090, "hub": "", "tls": True,
+                   "token": k["token"], "hub_pub": k["hub_pub"], "student": "Oqushy"}
     assert "құпиясөз1" not in path.read_text(encoding="utf-8")
 
 
