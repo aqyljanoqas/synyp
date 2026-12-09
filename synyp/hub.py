@@ -20,6 +20,7 @@ from urllib.parse import unquote, urlparse
 from aiohttp import WSMsgType, web
 
 from synyp import wol
+from synyp.classroom import ClassroomMixin, clean_domains
 from synyp.auth import agent_proof, hub_proof, new_nonce, same, sign
 from synyp.files import safe_extract
 
@@ -65,9 +66,9 @@ def clean_input(ev) -> dict | None:
     return None
 
 
-class Hub:
+class Hub(ClassroomMixin):
     def __init__(self, store, token: str, admin_password: str = "", wake=wol.wake, local_trust: bool = False,
-                 brand=None, collect_dir: str = "", caster=None):
+                 brand=None, collect_dir: str = "", caster=None, log_dir: str = ""):
         self.store, self.token, self.admin, self.wake = store, token, admin_password, wake
         self.local_trust = local_trust  # мұғалім компьютерінің өзінен (127.0.0.1) құпиясөзсіз кіру
         self.collect_dir = collect_dir or os.path.join(tempfile.gettempdir(), "synyp-collect")
@@ -77,6 +78,7 @@ class Hub:
         self.caster = caster  # мұғалім экранын түсіретін объект (тек мұғалім бағдарламасында)
         self.showing: dict[str, dict] = {}  # кабинет → {"all": bool, "hosts": set}
         self._screen_sends: dict[str, asyncio.Task] = {}
+        self._classroom_init(log_dir)
         self.brand = brand or (lambda: {"school": "", "room": "", "logo_path": ""})
         self.agents: dict[str, dict] = {}     # host → {"room", "user", "sys", "locked", "title", "thumbs"}
         self.consoles: dict[web.WebSocketResponse, dict] = {}  # ws → {"rooms", "watch", "live"}
@@ -105,18 +107,23 @@ class Hub:
         for pc in self.store.pcs_in(room):
             a = self.agents.get(pc["host"], {})
             out.append({"host": pc["host"], "ip": pc.get("ip", ""), "online": bool(a.get("user")),
-                        "sys": bool(a.get("sys")), "locked": bool(a.get("locked")), "title": a.get("title", "")})
+                        "sys": bool(a.get("sys")), "locked": bool(a.get("locked")), "title": a.get("title", ""),
+                        "hand": bool(a.get("hand")), "student": a.get("student", ""), "exe": a.get("exe", "")})
+        order = {h: i for i, h in enumerate(self.store.room_extra(room).get("order", []))}
+        out.sort(key=lambda p: order.get(p["host"], len(order)))
         return out
 
     def status(self, room: str) -> dict:
         p = self.pcs(room)
         return {"total": len(p), "online": sum(x["online"] or x["sys"] for x in p),
                 "locked": sum(x["locked"] for x in p), "block": self.store.block(room),
-                "internet_off": self.store.internet_off(room), "showing": room in self.showing}
+                "internet_off": self.store.internet_off(room), "showing": room in self.showing,
+                **self.room_flags(room)}
 
     async def _push_pcs(self, room: str) -> None:
         msg = {"t": "pcs", "room": room, "list": self.pcs(room), "block": self.store.block(room),
-               "internet_off": self.store.internet_off(room), "showing": room in self.showing}
+               "internet_off": self.store.internet_off(room), "showing": room in self.showing,
+               **self.room_flags(room)}
         for ws, c in list(self.consoles.items()):
             if c["watch"] == room:
                 await self._send(ws, msg)
@@ -130,9 +137,14 @@ class Hub:
                     a["thumbs"] = want
 
     # ---------------- командалар (пульт пен бот ортақ) ----------------
-    async def command(self, room: str, action: str, hosts=None, text: str = "", url: str = "", on=None) -> int:
+    async def command(self, room: str, action: str, hosts=None, text: str = "", url: str = "", on=None,
+                      extra: dict | None = None) -> int:
         """Кабинетке (не таңдалған компьютерлерге) команда. Қанша компьютерге жеткенін қайтарады."""
         targets = [p["host"] for p in self.store.pcs_in(room) if not hosts or p["host"] in hosts]
+        extra = extra or {}
+        r = await self.classroom_command(room, action, targets, hosts, text, on, extra)
+        if r is not None:
+            return r
         text = (text or "").strip()[:MAX_TEXT]
         n = 0
         if action in ("lock", "unlock"):
@@ -169,6 +181,8 @@ class Hub:
             if self.caster is None:
                 return 0
             if on:
+                if (self.showing.get(room) or {}).get("source"):
+                    await self._exhibit(room, "", False)
                 self.showing[room] = {"all": not hosts, "hosts": set(targets)}
                 for h in targets:
                     n += await self._send(self._agent(h)["user"], {"t": "show", "on": True})
@@ -182,8 +196,12 @@ class Hub:
         elif action == "internet":
             off = not bool(on)
             self.store.set_internet_off(room, off)
+            if "allow" in extra:
+                self.store.room_extra(room)["net_allow"] = clean_domains(extra.get("allow"))
+                self.store.save()
             for h in [p["host"] for p in self.store.pcs_in(room)]:
-                n += await self._send(self._agent(h)["sys"], {"t": "internet", "on": not off})
+                n += await self._send(self._agent(h)["sys"], self._internet_msg(room))
+            await self._push_pcs(room)
         elif action in ("shutdown", "restart"):
             for h in targets:
                 a = self._agent(h)
@@ -254,12 +272,13 @@ class Hub:
                 if st and (st["all"] or host in st["hosts"]):
                     st["hosts"].add(host)
                     await self._send(ws, {"t": "show", "on": True})
+                await self.on_user_connect(host, room, ws)
                 if self.room_lock.get(room):
                     await self._send(ws, {"t": "lock", "on": True, "text": self.room_lock[room]})
                     a["locked"] = True
             else:
                 await self._send(ws, {"t": "block", "on": self.store.block(room), "sites": self.store.sites()})
-                await self._send(ws, {"t": "internet", "on": not self.store.internet_off(room)})
+                await self._send(ws, self._internet_msg(room))
             await self._sync_thumbs()
             await self._push_pcs(room)
             async for msg in ws:
@@ -272,7 +291,10 @@ class Hub:
                     elif d.get("t") == "state":
                         a["locked"] = bool(d.get("locked", a["locked"]))
                         a["title"] = str(d.get("title", ""))[:120]
+                        self.note_state(host, room, d)
                         await self._push_pcs(room)
+                    else:
+                        await self.on_agent_msg(host, room, kind, d)
         except (asyncio.TimeoutError, ValueError, ConnectionResetError):
             pass
         finally:
@@ -285,11 +307,17 @@ class Hub:
                     await self._push_pcs(room)
         return ws
 
-    async def push_screen(self, jpeg: bytes) -> None:
+    def _internet_msg(self, room: str) -> dict:
+        return {"t": "internet", "on": not self.store.internet_off(room),
+                "allow": list(self.store.room_extra(room).get("net_allow", []))}
+
+    async def push_screen(self, jpeg: bytes, room: str | None = None) -> None:
         """Мұғалім экранының кадрын көрсетіліп жатқан оқушыларға жібереді. Алдыңғы кадры әлі
         жетпеген компьютерге жаңасы жіберілмейді (баяу желі бүкіл сыныпты тежемесін)."""
         data = b"\x03" + jpeg
-        for room, st in list(self.showing.items()):
+        for r, st in list(self.showing.items()):
+            if (room is None and st.get("source")) or (room is not None and r != room):
+                continue  # мұғалім экраны тек мұғалім трансляциясына, оқушы экраны тек өз кабинетіне
             for h in list(st["hosts"]):
                 ws = self.agents.get(h, {}).get("user")
                 busy = self._screen_sends.get(h)
@@ -393,6 +421,8 @@ class Hub:
         packet = bytes([kind, len(name)]) + name + jpeg
         if kind == 1:
             self.thumbs[host] = jpeg
+        elif kind == 2 and self.exhibit_source(room) == host:
+            await self.push_screen(jpeg, room=room)
         for ws, c in list(self.consoles.items()):
             if (kind == 1 and c["watch"] == room) or (kind == 2 and c["live"] == host):
                 try:
@@ -476,7 +506,8 @@ class Hub:
                     await self._send(ws, {"t": "pcs", "room": c["watch"], "list": self.pcs(c["watch"]),
                                           "block": self.store.block(c["watch"]),
                                           "internet_off": self.store.internet_off(c["watch"]),
-                                          "showing": c["watch"] in self.showing})
+                                          "showing": c["watch"] in self.showing,
+                                          **self.room_flags(c["watch"])})
                     for h, jpeg in list(self.thumbs.items()):
                         if self.agents.get(h, {}).get("room") == c["watch"]:
                             await ws.send_bytes(bytes([1, len(h.encode())]) + h.encode() + jpeg)
@@ -485,8 +516,12 @@ class Hub:
                     if not self._allowed(c, room):
                         continue
                     hosts = d.get("hosts") if isinstance(d.get("hosts"), list) else None
-                    n = await self.command(room, str(d.get("action")), hosts=hosts, text=str(d.get("text", "")),
-                                           url=str(d.get("url", "")), on=d.get("on"))
+                    try:
+                        n = await self.command(room, str(d.get("action")), hosts=hosts,
+                                               text=str(d.get("text", "")), url=str(d.get("url", "")),
+                                               on=d.get("on"), extra=d)
+                    except (TypeError, ValueError):
+                        n = 0
                     await self._send(ws, {"t": "done", "action": d.get("action"), "count": n})
                 elif t == "input":
                     host = str(d.get("host", ""))
@@ -506,6 +541,8 @@ class Hub:
                     else:
                         c["live"] = None
                         await self._live(host, False)
+                else:
+                    await self.on_console_msg(ws, c, d)
         except (ValueError, ConnectionResetError):
             pass
         finally:
@@ -516,7 +553,8 @@ class Hub:
         return ws
 
     async def _live(self, host: str, on: bool) -> None:
-        still = any(c["live"] == host for c in self.consoles.values())
+        still = any(c["live"] == host for c in self.consoles.values()) or \
+            any(st.get("source") == host for st in self.showing.values())
         a = self.agents.get(host)
         if a:
             await self._send(a["user"], {"t": "live", "on": on or still, "w": 1280, "fps": 6})
@@ -542,4 +580,14 @@ def make_app(hub: Hub) -> web.Application:
         web.get("/ws/console", hub.console_ws),
         web.static("/static", STATIC),
     ])
+
+    async def start_breaks(app):
+        hub._break_task = asyncio.create_task(hub.break_loop())
+
+    async def stop_breaks(app):
+        if hub._break_task:
+            hub._break_task.cancel()
+
+    app.on_startup.append(start_breaks)
+    app.on_cleanup.append(stop_breaks)
     return app

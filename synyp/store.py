@@ -84,6 +84,13 @@ class SynypStore:
     def block(self, room: str) -> bool:
         return bool(self.data["rooms"].get(room, {}).get("block"))
 
+    def room_extra(self, room: str) -> dict:
+        """Кабинеттің қосымша баптаулары (дыбыс, бағдарламалар, сайттар, карта, үзіліс кестесі)."""
+        return self.data["rooms"].setdefault(room, {}).setdefault("x", {})
+
+    def save(self) -> None:
+        self._save()
+
     def internet_off(self, room: str) -> bool:
         return bool(self.data["rooms"].get(room, {}).get("net_off"))
 
