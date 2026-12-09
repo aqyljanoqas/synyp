@@ -17,39 +17,35 @@
 
   // ---------------- стильдер ----------------
   document.head.append(el("style", {}, `
-    #grid { padding-bottom: calc(var(--dock-h, 200px) + 16px) !important; }
-    #toast { bottom: calc(var(--dock-h, 200px) + 12px) !important; }
-    .cmds2 { margin-top: 8px; }
-    .dock .cmds button { padding: 8px 12px; font-size: 14.5px; }
-    .pc .hand { position: absolute; top: 30px; left: 8px; z-index: 3; font-size: 22px; background: #fec50c; color: #0a1730;
-      border: 0; border-radius: 8px; padding: 2px 8px; cursor: pointer; animation: blink 1s infinite; }
-    .pc .msgdot { position: absolute; top: 30px; right: 8px; z-index: 3; background: #2563eb; border-radius: 8px; padding: 2px 6px; }
-    .pc.handup { border-color: var(--yellow) !important; box-shadow: 0 0 18px rgba(254,197,12,.45) !important; }
-    @keyframes blink { 50% { opacity: .45; } }
+    .pc .hand { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); z-index: 3; font: 700 15px var(--body); background: var(--yellow);
+      color: #1d2a20; border-radius: 999px; padding: 6px 14px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.35); animation: blink 1.2s infinite; }
+    .pc .msgdot { position: absolute; right: 14px; bottom: 74px; z-index: 3; background: var(--chalk); color: #1d2a20; border-radius: 10px; padding: 5px 8px; }
+    .pc.handup { border-color: var(--yellow) !important; box-shadow: 0 0 0 2px var(--yellow) !important; }
+    @keyframes blink { 50% { opacity: .55; } }
     .xdlg h2 { margin: 0 0 12px; }
     .xdlg .opts { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-    .xdlg .opts label { display: inline-flex; gap: 6px; align-items: center; background: #16305c; padding: 7px 10px;
+    .xdlg .opts label { display: inline-flex; gap: 6px; align-items: center; background: var(--desk-2); padding: 7px 10px;
       border-radius: 9px; color: var(--ink); margin: 0; font-size: 15px; }
     .xdlg .opts input { width: auto; }
     .xdlg .hint { color: var(--muted); font-size: 13px; margin: 6px 0; }
     .bars .bar { margin: 8px 0; }
-    .bars .track { background: #16305c; border-radius: 8px; height: 28px; position: relative; overflow: hidden; }
-    .bars .fill { background: var(--green-d); height: 100%; }
+    .bars .track { background: var(--desk-2); border-radius: 8px; height: 28px; position: relative; overflow: hidden; }
+    .bars .fill { background: #4f8a6c; height: 100%; }
     .bars .lbl { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: center;
       padding: 0 10px; font-weight: 700; }
-    .chatlog { background: #0b1c3a; border: 1px solid var(--line); border-radius: 10px; height: 260px; overflow-y: auto;
+    .chatlog { background: var(--screen); border: 1px solid var(--line); border-radius: 10px; height: 260px; overflow-y: auto;
       padding: 10px; margin-bottom: 10px; }
-    .chatlog .m { margin: 6px 0; } .chatlog .t { color: #93c5fd; } .chatlog .s { color: #fde68a; }
+    .chatlog .m { margin: 6px 0; } .chatlog .t { color: var(--sky); } .chatlog .s { color: var(--yellow); }
     .chatlog .tm { color: var(--muted); font-size: 12px; margin-right: 6px; }
     .hist { max-height: 55vh; overflow-y: auto; font-size: 14px; }
     .hist div { padding: 4px 0; border-bottom: 1px solid var(--line); }
-    .hist b { color: #93c5fd; margin-right: 6px; }
-    body.arrange .pc { cursor: grab; outline: 2px dashed #64748b; }
+    .hist b { color: var(--sky); margin-right: 6px; }
+    body.arrange .pc { cursor: grab; outline: 2px dashed var(--chalk-faint); }
     body.arrange .pc.dragover { outline: 3px solid var(--yellow); }
-    #arrangeBar { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 9; background: var(--yellow);
-      color: #0a1730; padding: 8px 14px; border-radius: 12px; font-weight: 700; display: flex; gap: 10px; align-items: center; }
-    #arrangeBar input { width: 64px; padding: 4px 6px; background: #fff; color: #0a1730; }
-    #arrangeBar button { background: #0a1730; color: #fff; padding: 6px 10px; }
+    #arrangeBar { position: fixed; top: 70px; font-family: var(--body); left: 50%; transform: translateX(-50%); z-index: 9; background: var(--yellow);
+      color: #1d2a20; padding: 8px 14px; border-radius: 12px; font-weight: 700; display: flex; gap: 10px; align-items: center; }
+    #arrangeBar input { width: 64px; padding: 4px 6px; background: #fff; color: #1d2a20; }
+    #arrangeBar button { background: #1d2a20; color: #fff; padding: 6px 10px; }
   `));
 
   // ---------------- жалпы диалог ----------------
@@ -68,19 +64,22 @@
   }
 
   // ---------------- қосымша батырмалар ----------------
-  const bar = $("cmds2");
-  const btn = (id, cls, text, fn) => { const b = el("button", { id, class: cls, type: "button", text, on: { click: fn } }); bar.append(b); return b; };
-  btn("timerBtn", "c-blue", "⏱ Таймер", timerDialog);
-  btn("pollBtn", "c-blue", "📊 Сауалнама", pollDialog);
-  btn("regBtn", "c-blue", "📋 Тіркеу", register);
-  btn("runBtn", "c-blue", "▶ Бағдарлама ашу", runDialog);
-  btn("appsBtn", "c-amber", "🧩 Бағдарламалар", appsDialog);
-  btn("muteBtn", "c-amber", "🔇 Дыбысты өшіру", () => cmd("mute", { on: !flags.muted, hosts: null }));
-  btn("handsBtn", "c-amber hidden", "✋ Қолдарды түсіру", () => send({ t: "cmd", room, action: "hand_down", hosts: pcs.filter(p => p.hand).map(p => p.host) }));
+  const btn = (group, id, tone, text, fn) => {
+    const b = el("button", { id, type: "button", text, "data-tone": tone, on: { click: fn } });
+    $("g-" + group).append(b); return b;
+  };
+  btn("lesson", "timerBtn", null, "⏱ Таймер", timerDialog);
+  btn("lesson", "pollBtn", null, "📊 Сауалнама", pollDialog);
+  btn("lesson", "regBtn", null, "📋 Тіркеу (аты-жөні)", register);
+  btn("lesson", "handsBtn", null, "✋ Қолдарды түсіру", () => send({ t: "cmd", room, action: "hand_down", hosts: pcs.filter(p => p.hand).map(p => p.host) }));
+  $("handsBtn").classList.add("hidden");
+  btn("send", "runBtn", null, "▶ Бағдарлама ашу", runDialog);
+  btn("limit", "appsBtn", null, "🧩 Бағдарламалар", appsDialog);
+  btn("limit", "muteBtn", null, "🔇 Дыбысты өшіру", () => cmd("mute", { on: !flags.muted, hosts: null }));
   const head = $("viewBtn");
   for (const [id, text, fn] of [["arrangeBtn", "✥ Орналастыру", startArrange], ["breakBtn", "⏰ Үзілісте бұғаттау", breakDialog],
                                 ["logsBtn", "📜 Журналдар", openLogs]]) {
-    head.before(el("button", { id, class: "linkbtn", type: "button", text, on: { click: fn } }));
+    head.before(el("button", { id, type: "button", text, on: { click: fn } }));
   }
   $("netBtn").onclick = internetDialog;
   Object.assign(NAMES, { timer: "Таймер", poll: "Сауалнама", poll_close: "Сауалнама жабылды", register: "Тіркеу сұралды",
@@ -88,25 +87,22 @@
     breaklock: "Үзіліс кестесі" });
 
   hooks.render.push(() => {
-    $("muteBtn").textContent = flags.muted ? "🔊 Дыбысты қосу" : "🔇 Дыбысты өшіру";
+    $("muteBtn").textContent = flags.muted ? "🔇 Дыбыс өшірулі" : "🔈 Дыбысты өшіру";
     $("muteBtn").setAttribute("aria-pressed", String(!!flags.muted));
     $("appsBtn").setAttribute("aria-pressed", String(!!flags.apps_on));
-    $("appsBtn").textContent = flags.apps_on ? `🧩 Тек: ${(flags.apps_allow || []).length} бағдарлама` : "🧩 Бағдарламалар";
-    $("breakBtn").textContent = flags.breaklock ? "⏰ Үзілісте бұғаттау: қосулы" : "⏰ Үзілісте бұғаттау";
+    $("appsBtn").textContent = flags.apps_on ? `🧩 Тек ${(flags.apps_allow || []).length} бағдарлама ашық` : "🧩 Бағдарламаларды шектеу";
+    $("breakBtn").textContent = flags.breaklock ? "⏰ Үзіліс: бұғатталады" : "⏰ Үзілісте бұғаттау";
     const hands = pcs.filter(p => p.hand).length;
     $("handsBtn").classList.toggle("hidden", !hands);
     $("handsBtn").textContent = `✋ Қолдарды түсіру (${hands})`;
-    const extra = [];
-    if (hands) extra.push(`<b style="color:#fec50c">✋ ${hands}</b>`);
-    if (flags.muted) extra.push("дыбыс өшірулі");
-    if (flags.apps_on) extra.push("бағдарламалар шектеулі");
-    if (flags.exhibit) extra.push(`<b style="color:#fde68a">${esc(nameOf(flags.exhibit))} экраны көрсетілуде</b>`);
-    if (flags.timer_end) extra.push(`⏱ <span id="timerLeft"></span>`);
-    if (extra.length) $("stat").innerHTML += " · " + extra.join(" · ");
+    if (hands) chips.push({ cls: "warn", html: `✋ ${hands}` });
+    if (flags.muted) chips.push({ html: "🔇 дыбыс өшірулі" });
+    if (flags.apps_on) chips.push({ html: "🧩 бағдарламалар шектеулі" });
+    if (flags.exhibit) chips.push({ cls: "warn", html: `📺 ${esc(nameOf(flags.exhibit))} экраны көрсетілуде` });
+    if (flags.timer_end) chips.push({ html: `⏱ <b id="timerLeft"></b>` });
+    setTimeout(tickTimer, 0);
     tickTimer();
   });
-  const dock = document.querySelector(".dock");
-  new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", dock.offsetHeight + "px")).observe(dock);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const nameOf = (host) => (pcs.find(p => p.host === host) || {}).student || host;
   function tickTimer() {
@@ -121,7 +117,7 @@
   hooks.card.push((card, p) => {
     if (p.hand) {
       card.classList.add("handup");
-      card.append(el("button", { class: "hand", type: "button", title: "Қолын түсіру", text: "✋",
+      card.append(el("button", { class: "hand", type: "button", title: "Қолын түсіру", text: "✋ Сұрағы бар",
         on: { click: (e) => { e.stopPropagation(); send({ t: "cmd", room, action: "hand_down", hosts: [p.host] }); } } }));
     }
     if (unread.has(p.host)) {
@@ -293,12 +289,12 @@
   let chatHost = null, histHost = null;
   const liveRow = document.querySelector("#liveDlg .row");
   liveRow.prepend(
-    el("button", { class: "c-amber", type: "button", text: "📺 Бәріне көрсету", on: { click: () => {
+    el("button", { class: "ghost", type: "button", text: "📺 Бәріне көрсету", on: { click: () => {
       if (!liveHost) return;
       if (flags.exhibit === liveHost) send({ t: "cmd", room, action: "exhibit", on: false });
       else send({ t: "cmd", room, action: "exhibit", on: true, host: liveHost });
     } } }),
-    el("button", { class: "c-blue", type: "button", text: "💬 Чат", on: { click: () => liveHost && openChat(liveHost) } }),
+    el("button", { class: "ghost", type: "button", text: "💬 Чат", on: { click: () => liveHost && openChat(liveHost) } }),
     el("button", { class: "ghost", type: "button", text: "📜 Тарих", on: { click: () => liveHost && openHistory(liveHost) } }));
 
   function openChat(host) {
