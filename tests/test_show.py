@@ -184,3 +184,72 @@ def test_student_viewer_window_renders_frame():
         assert not ui.keys.active
     finally:
         ui.root.destroy()
+
+
+def test_screen_grabber_is_created_per_thread():
+    """Windows-та экранды түсіру құралын басқа ағыннан қолдануға болмайды (BitBlt қатесі)."""
+    import threading
+
+    from synyp_teacher.caster import per_thread
+    made = []
+    get = per_thread(lambda: made.append(object()) or made[-1])
+    a = get()
+    assert get() is a  # бір ағында — бір құрал
+    other = []
+    t = threading.Thread(target=lambda: other.append(get()))
+    t.start()
+    t.join()
+    assert other[0] is not a and len(made) == 2
+
+
+async def test_caster_restarts_immediately_after_stop():
+    """Өшіріп, бірден қайта қосқанда трансляция жалғасуы керек."""
+    import asyncio
+
+    from synyp_teacher.caster import ScreenCaster
+    frames = []
+
+    async def push(f):
+        frames.append(f)
+
+    n = iter(range(10 ** 6))
+    c = ScreenCaster(push, grab=lambda: str(next(n)).encode(), fps=50)
+    c.loop = asyncio.get_running_loop()
+    c.start()
+    await asyncio.sleep(0.1)
+    c.stop()
+    c.start()  # ескі ағын әлі тірі болуы мүмкін
+    frames.clear()
+    await asyncio.sleep(0.3)
+    c.stop()
+    assert len(frames) > 3
+
+
+def test_grab_failure_resets_the_grabber():
+    """Түсіру қатесінен кейін құрал қайта жасалады (мысалы, экран ажыратылып-қосылса)."""
+    from synyp_teacher.caster import per_thread
+    made = []
+    get = per_thread(lambda: made.append(object()) or made[-1])
+    first = get()
+    get.reset()
+    assert get() is not first
+
+
+async def test_caster_releases_grabber_when_thread_ends():
+    import asyncio
+
+    from synyp_teacher.caster import ScreenCaster
+
+    async def push(f):
+        pass
+
+    released = []
+    grab = lambda: b"x"  # noqa: E731
+    grab.reset = lambda: released.append(1)
+    c = ScreenCaster(push, grab=grab, fps=50)
+    c.loop = asyncio.get_running_loop()
+    c.start()
+    await asyncio.sleep(0.05)
+    c.stop()
+    await asyncio.to_thread(c._thread.join, 2)
+    assert released == [1]

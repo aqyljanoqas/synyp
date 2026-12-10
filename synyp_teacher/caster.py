@@ -28,6 +28,29 @@ def encode_frame(img, width: int = 1366, quality: int = 60, cursor=None) -> byte
     return buf.getvalue()
 
 
+def per_thread(factory):
+    """Әр ағынға өз объектісі (Windows-тың GDI құралдарын басқа ағыннан қолдануға болмайды).
+    .reset() — осы ағынның объектісін тастап, келесі шақыруда жаңасын жасайды."""
+    local = threading.local()
+
+    def get():
+        obj = getattr(local, "obj", None)
+        if obj is None:
+            obj = local.obj = factory()
+        return obj
+
+    def reset():
+        obj = getattr(local, "obj", None)
+        local.obj = None
+        try:
+            obj.close()
+        except Exception:
+            pass
+
+    get.reset = reset
+    return get
+
+
 def win_grab(width: int = 1366, quality: int = 60):
     """Windows: негізгі мониторды түсіретін функция қайтарады."""
     import ctypes
@@ -38,12 +61,16 @@ def win_grab(width: int = 1366, quality: int = 60):
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except (AttributeError, OSError):
         pass
-    state = {}
+    sct_get = per_thread(mss.mss)
 
     def grab() -> bytes:
-        sct = state.get("sct") or state.setdefault("sct", mss.mss())
-        mon = sct.monitors[1]
-        shot = sct.grab(mon)
+        sct = sct_get()
+        try:
+            mon = sct.monitors[1]
+            shot = sct.grab(mon)
+        except Exception:
+            sct_get.reset()  # келесі кадрда жаңадан жасалады
+            raise
         img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
         cursor = None
         try:
@@ -55,6 +82,7 @@ def win_grab(width: int = 1366, quality: int = 60):
             pass
         return encode_frame(img, width, quality, cursor)
 
+    grab.reset = sct_get.reset  # ағын аяқталғанда шақырылады
     return grab
 
 
@@ -69,7 +97,9 @@ class ScreenCaster:
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
-            return
+            if not self._stop.is_set():
+                return  # жұмыс істеп тұр
+            self._thread.join(timeout=2)  # тоқтатылып жатқан ағынның аяқталуын күтеміз
         if self.loop is None:
             self.loop = asyncio.get_event_loop()
         self._stop.clear()
@@ -99,3 +129,6 @@ class ScreenCaster:
                 except Exception as e:
                     log.debug("кадр жіберілмеді: %s", e)
             self._stop.wait(max(0.0, period - (time.monotonic() - t0)))
+        reset = getattr(self.grab, "reset", None)
+        if reset:
+            reset()  # осы ағынның түсіру құралын босатамыз
