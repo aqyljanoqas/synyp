@@ -557,17 +557,17 @@ class TkUI:
             w = tk.Toplevel(self.root)
             w.overrideredirect(True)
             w.geometry(f"{w.winfo_screenwidth()}x{w.winfo_screenheight()}+0+0")
-            w.configure(bg="#1d332e")
+            w.configure(bg="#0e6a6f")
             try:
                 w.configure(cursor="none")
             except tk.TclError:
                 pass
             w.attributes("-topmost", True)
             w.protocol("WM_DELETE_WINDOW", lambda: None)
-            self.lock_label = tk.Label(w, bg="#1d332e", fg="white", font=("Segoe UI", 44, "bold"),
+            self.lock_label = tk.Label(w, bg="#0e6a6f", fg="white", font=("Segoe UI", 44, "bold"),
                                        wraplength=w.winfo_screenwidth() - 200, justify="center")
             self.lock_label.place(relx=0.5, rely=0.45, anchor="center")
-            tk.Label(w, text=f"{self.school} · Сынып" if self.school else "Сынып", bg="#1d332e", fg="#f5d565",
+            tk.Label(w, text=f"{self.school} · Сынып" if self.school else "Сынып", bg="#0e6a6f", fg="#f3d98c",
                      font=("Segoe UI", 20, "bold")).place(relx=0.5, rely=0.9, anchor="center")
             self.lock_win = w
         self.lock_label.configure(text=text or "Назар аударыңыз! Мұғалімді тыңдаңыз.")
@@ -580,8 +580,8 @@ class TkUI:
         w = tk.Toplevel(self.root)
         w.overrideredirect(True)
         w.attributes("-topmost", True)
-        w.configure(bg="#1d332e")
-        self.hand_btn = tk.Button(w, text="✋ Сұрақ бар", font=("Segoe UI", 11, "bold"), bg="#f1f3ea", fg="#1d2a20",
+        w.configure(bg="#0e6a6f")
+        self.hand_btn = tk.Button(w, text="✋ Сұрақ бар", font=("Segoe UI", 11, "bold"), bg="#ffffff", fg="#16302f",
                                   relief="flat", padx=10, pady=4, command=self._toggle_hand)
         self.hand_btn.pack(side="left", padx=(4, 2), pady=4)
         tk.Button(w, text="💬", font=("Segoe UI", 11), bg="#2a4a42", fg="white", relief="flat", padx=8, pady=4,
@@ -600,7 +600,7 @@ class TkUI:
         self.hand_up = up
         if self.bar is not None:
             self.hand_btn.configure(text="✋ Қолым көтерулі" if up else "✋ Сұрақ бар",
-                                    bg="#f5d565" if up else "#f1f3ea", fg="#1d2a20")
+                                    bg="#ebc35c" if up else "#ffffff", fg="#16302f")
 
     # ---------------- чат ----------------
     def _w_chat_open(self):
@@ -622,7 +622,7 @@ class TkUI:
         self.chat_entry = tk.Entry(row, font=("Segoe UI", 12))
         self.chat_entry.pack(side="left", fill="x", expand=True)
         self.chat_entry.bind("<Return>", lambda e: self._chat_send())
-        tk.Button(row, text="Жіберу", command=self._chat_send, bg="#f1f3ea", fg="#1d2a20",
+        tk.Button(row, text="Жіберу", command=self._chat_send, bg="#ffffff", fg="#16302f",
                   relief="flat", padx=10).pack(side="left", padx=(6, 0))
         self.chat_win = w
         self.chat_entry.focus_set()
@@ -660,8 +660,8 @@ class TkUI:
             w = tk.Toplevel(self.root)
             w.overrideredirect(True)
             w.attributes("-topmost", True)
-            w.configure(bg="#1d332e")
-            self.timer_label = tk.Label(w, bg="#1d332e", fg="white", font=("Segoe UI", 16, "bold"), padx=14, pady=6)
+            w.configure(bg="#0e6a6f")
+            self.timer_label = tk.Label(w, bg="#0e6a6f", fg="white", font=("Segoe UI", 16, "bold"), padx=14, pady=6)
             self.timer_label.pack()
             self.timer_win = w
             self.root.after(200, self._timer_tick)
@@ -675,9 +675,9 @@ class TkUI:
         if left > 0:
             m, sec = divmod(left, 60)
             label = (self.timer_text + " · " if self.timer_text else "⏱ ") + f"{m:02d}:{sec:02d}"
-            self.timer_label.configure(text=label, bg="#b9472f" if left <= 60 else "#1d332e")
+            self.timer_label.configure(text=label, bg="#b23a2a" if left <= 60 else "#0e6a6f")
         else:
-            self.timer_label.configure(text="⏰ Уақыт бітті!", bg="#b9472f")
+            self.timer_label.configure(text="⏰ Уақыт бітті!", bg="#b23a2a")
             if left < -15:
                 self._w_timer(0, "")
                 return
@@ -739,7 +739,7 @@ class TkUI:
                 self.name_win = None
 
         e.bind("<Return>", ok)
-        tk.Button(w, text="Дайын", font=("Segoe UI", 13, "bold"), bg="#f1f3ea", fg="#1d2a20", relief="flat",
+        tk.Button(w, text="Дайын", font=("Segoe UI", 13, "bold"), bg="#ffffff", fg="#16302f", relief="flat",
                   padx=18, pady=6, command=ok).pack(anchor="e")
         w.update_idletasks()
         w.geometry(f"+{(w.winfo_screenwidth() - w.winfo_width()) // 2}+{(w.winfo_screenheight() - w.winfo_height()) // 3}")

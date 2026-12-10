@@ -18,8 +18,8 @@
   // ---------------- стильдер ----------------
   document.head.append(el("style", {}, `
     .pc .hand { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); z-index: 3; font: 700 15px var(--body); background: var(--yellow);
-      color: #1d2a20; border-radius: 999px; padding: 6px 14px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.35); animation: blink 1.2s infinite; }
-    .pc .msgdot { position: absolute; right: 14px; bottom: 74px; z-index: 3; background: var(--chalk); color: #1d2a20; border-radius: 10px; padding: 5px 8px; }
+      color: #2b1f00; border-radius: 999px; padding: 6px 14px; white-space: nowrap; box-shadow: 0 4px 14px rgba(10,74,78,.3); animation: blink 1.2s infinite; }
+    .pc .msgdot { position: absolute; right: 14px; bottom: 74px; z-index: 3; background: var(--teal); color: #fff; border-radius: 10px; padding: 5px 8px; }
     .pc.handup { border-color: var(--yellow) !important; box-shadow: 0 0 0 2px var(--yellow) !important; }
     @keyframes blink { 50% { opacity: .55; } }
     .xdlg h2 { margin: 0 0 12px; }
@@ -30,12 +30,12 @@
     .xdlg .hint { color: var(--muted); font-size: 13px; margin: 6px 0; }
     .bars .bar { margin: 8px 0; }
     .bars .track { background: var(--desk-2); border-radius: 8px; height: 28px; position: relative; overflow: hidden; }
-    .bars .fill { background: #4f8a6c; height: 100%; }
+    .bars .fill { background: var(--teal); height: 100%; }
     .bars .lbl { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: center;
       padding: 0 10px; font-weight: 700; }
     .chatlog { background: var(--screen); border: 1px solid var(--line); border-radius: 10px; height: 260px; overflow-y: auto;
       padding: 10px; margin-bottom: 10px; }
-    .chatlog .m { margin: 6px 0; } .chatlog .t { color: var(--sky); } .chatlog .s { color: var(--yellow); }
+    .chatlog .m { margin: 6px 0; } .chatlog .t { color: var(--sky); } .chatlog .s { color: var(--gold-ink); }
     .chatlog .tm { color: var(--muted); font-size: 12px; margin-right: 6px; }
     .hist { max-height: 55vh; overflow-y: auto; font-size: 14px; }
     .hist div { padding: 4px 0; border-bottom: 1px solid var(--line); }
@@ -43,9 +43,9 @@
     body.arrange .pc { cursor: grab; outline: 2px dashed var(--chalk-faint); }
     body.arrange .pc.dragover { outline: 3px solid var(--yellow); }
     #arrangeBar { position: fixed; top: 70px; font-family: var(--body); left: 50%; transform: translateX(-50%); z-index: 9; background: var(--yellow);
-      color: #1d2a20; padding: 8px 14px; border-radius: 12px; font-weight: 700; display: flex; gap: 10px; align-items: center; }
-    #arrangeBar input { width: 64px; padding: 4px 6px; background: #fff; color: #1d2a20; }
-    #arrangeBar button { background: #1d2a20; color: #fff; padding: 6px 10px; }
+      color: #2b1f00; padding: 8px 14px; border-radius: 12px; font-weight: 700; display: flex; gap: 10px; align-items: center; }
+    #arrangeBar input { width: 64px; padding: 4px 6px; background: #fff; color: #16302f; }
+    #arrangeBar button { background: var(--teal-d); color: #fff; padding: 6px 10px; }
   `));
 
   // ---------------- жалпы диалог ----------------
