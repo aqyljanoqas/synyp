@@ -535,10 +535,8 @@ class TkUI:
                 import io
 
                 from PIL import Image, ImageTk
-                img = Image.open(io.BytesIO(data))
-                sw, sh = self.show_win.winfo_screenwidth(), self.show_win.winfo_screenheight()
-                scale = min(sw / img.width, sh / img.height)
-                img = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))), Image.BILINEAR)
+                img = fit_frame(Image.open(io.BytesIO(data)),
+                                self.show_win.winfo_screenwidth(), self.show_win.winfo_screenheight())
                 self._photo = ImageTk.PhotoImage(img)
                 self.show_label.configure(image=self._photo, text="")
             except Exception as e:
@@ -764,6 +762,18 @@ class TkUI:
         w.geometry(f"+{x}+{y}")
         w.lift()
         w.focus_force()
+
+
+def fit_frame(img, sw: int, sh: int):
+    """Мұғалім экранын оқушы экранына сыйғызу: өлшемі бірдей болса — созбаймыз (пиксель-пиксельге анық)."""
+    from PIL import Image
+    if (img.width, img.height) == (sw, sh):
+        return img
+    scale = min(sw / img.width, sh / img.height)
+    size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
+    if size == (img.width, img.height):
+        return img
+    return img.resize(size, Image.LANCZOS if scale < 1 else Image.BICUBIC)
 
 
 def make_dpi_aware() -> bool:

@@ -253,3 +253,55 @@ async def test_caster_releases_grabber_when_thread_ends():
     c.stop()
     await asyncio.to_thread(c._thread.join, 2)
     assert released == [1]
+
+
+def test_frame_keeps_full_hd_and_sharp_frame_keeps_full_colour():
+    """1920 экран кішірейтілмейді; «анық» кадрда түс жартыламай сақталады (ұсақ мәтін, код анық)."""
+    import io
+
+    from PIL import Image, JpegImagePlugin
+
+    from synyp_teacher.caster import encode_frame
+    img = Image.new("RGB", (1920, 1080), (250, 250, 250))
+    normal = Image.open(io.BytesIO(encode_frame(img)))
+    assert normal.size == (1920, 1080)
+    sharp_bytes = encode_frame(img, sharp=True)
+    sharp = Image.open(io.BytesIO(sharp_bytes))
+    assert JpegImagePlugin.get_sampling(sharp) == 0  # 4:4:4
+    big = Image.new("RGB", (2560, 1440))
+    assert Image.open(io.BytesIO(encode_frame(big))).size == (1920, 1080)
+
+
+async def test_caster_sends_one_sharp_frame_when_screen_stops_changing():
+    import asyncio
+
+    from synyp_teacher.caster import ScreenCaster
+    frames = []
+
+    async def push(f):
+        frames.append(f)
+
+    screen = {"v": b"A"}
+    grab = lambda: screen["v"]  # noqa: E731
+    grab.sharp = lambda: screen["v"] + b"-sharp"
+    c = ScreenCaster(push, grab=grab, fps=50, keepalive=0.15, sharp_after=0.1)
+    c.loop = asyncio.get_running_loop()
+    c.start()
+    await asyncio.sleep(0.4)
+    assert frames[0] == b"A" and frames.count(b"A-sharp") >= 1
+    assert all(f == b"A-sharp" for f in frames[frames.index(b"A-sharp"):])  # «тірі» кадр да анық нұсқа
+    screen["v"] = b"B"
+    await asyncio.sleep(0.4)
+    c.stop()
+    i = frames.index(b"B")
+    assert b"B-sharp" in frames[i:] and b"A-sharp" not in frames[i:]
+
+
+def test_student_viewer_does_not_stretch_same_size_frame():
+    from PIL import Image
+
+    from synyp_agent.user_agent import fit_frame
+    img = Image.new("RGB", (1920, 1080))
+    assert fit_frame(img, 1920, 1080) is img  # өлшем бірдей — созылмайды
+    assert fit_frame(img, 1366, 768).size == (1365, 768)
+    assert fit_frame(Image.new("RGB", (1920, 1080)), 1280, 1024).size == (1280, 720)
