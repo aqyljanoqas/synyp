@@ -256,3 +256,19 @@ async def test_internet_toggle_goes_to_system_agents_and_persists(env):
     await c.send_json({"t": "cmd", "action": "internet", "on": True})
     assert (await next_json(s1, "internet"))["on"] is True
     assert store.internet_off("1") is False
+
+
+async def test_forget_removes_only_offline_computers(env):
+    """«Тізімнен өшіру»: бұрын қосылған, қазір өшірулі компьютерлер тізімнен алынады."""
+    client, hub, store, *_ = env
+    store.register_pc("OLD-PC", "1", "", "10.0.0.9")
+    store.register_pc("OLD-PC2", "1", "", "10.0.0.10")
+    ws = await agent(client, "LIVE-PC")
+    await asyncio.sleep(0.05)
+    # белгіленгенде — тек белгіленген өшірулілер
+    assert await hub.command("1", "forget", hosts=["OLD-PC", "LIVE-PC"]) == 1
+    assert {p["host"] for p in store.pcs_in("1")} == {"OLD-PC2", "LIVE-PC"}
+    # ештеңе белгіленбесе — барлық өшірулілер; қосулы компьютер қалады
+    assert await hub.command("1", "forget") == 1
+    assert {p["host"] for p in store.pcs_in("1")} == {"LIVE-PC"}
+    await ws.close()

@@ -184,6 +184,16 @@ class Hub(ClassroomMixin):
                 ok_u = await self._send(a["user"], {"t": "block", "on": on, "procs": self.store.procs()})
                 ok_s = await self._send(a["sys"], {"t": "block", "on": on, "sites": self.store.sites()})
                 n += ok_u or ok_s
+        elif action == "forget":
+            # тек өшірулі компьютерлер: қосулысы бірден қайта тіркеледі
+            for h in targets:
+                a = self.agents.get(h, {})
+                if not a.get("user") and not a.get("sys") and self.store.forget_pc(h):
+                    self.agents.pop(h, None)
+                    n += 1
+            if n:
+                log.info("«Сынып»: %s компьютер тізімнен өшірілді (%s)", n, room)
+                await self._push_pcs(room)
         elif action == "show":
             if self.caster is None:
                 return 0

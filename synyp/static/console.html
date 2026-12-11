@@ -216,6 +216,7 @@
       <button data-act="logoff" type="button">↩ Жүйеден шығару</button>
       <button data-act="restart" type="button">🔄 Қайта қосу</button>
       <button data-act="shutdown" data-tone="danger" type="button">🔌 Өшіру</button>
+      <button data-act="forget" type="button">🗑 Тізімнен өшіру</button>
     </div></section>
     <section class="grp" aria-labelledby="g6"><h3 id="g6">Кабинет</h3><div class="cmds" id="g-room">
       <button id="viewBtn" type="button">Белгішелер</button>
@@ -277,7 +278,7 @@ const hooks = { msg: [], card: [], render: [] };  // classroom.js осы жер�
 const chips = [];  // жоғарғы жолдағы күй белгілері
 const selected = new Set();
 const urls = {};           // host → соңғы суреттің objectURL
-const NAMES = { lock: "Бұғаттау", unlock: "Ашу", msg: "Хабарлама", open: "Сілтеме", block: "Ойын/сайт", wake: "Қосу", restart: "Қайта қосу", shutdown: "Өшіру", close: "Браузер мен ойындар жабылды", logoff: "Жүйеден шығу", collect: "Жұмыс сұралды", internet: "Интернет", show: "Экран көрсету" };
+const NAMES = { lock: "Бұғаттау", unlock: "Ашу", msg: "Хабарлама", open: "Сілтеме", block: "Ойын/сайт", wake: "Қосу", restart: "Қайта қосу", shutdown: "Өшіру", close: "Браузер мен ойындар жабылды", logoff: "Жүйеден шығу", collect: "Жұмыс сұралды", internet: "Интернет", show: "Экран көрсету", forget: "Тізімнен өшірілді" };
 const MON = `<svg class="mon" viewBox="0 0 64 56" fill="none" aria-hidden="true"><rect x="3" y="3" width="58" height="38" rx="4" fill="currentColor" opacity=".9"/><rect x="9" y="9" width="46" height="26" rx="2" fill="#08142a" opacity=".35"/><rect x="26" y="41" width="12" height="7" fill="currentColor"/><rect x="16" y="48" width="32" height="5" rx="2" fill="currentColor"/></svg>`;
 
 function toast(text) {
@@ -481,6 +482,12 @@ async function run(action, hosts) {
     if (!showing && !me.local) toast("Мұғалім компьютерінің экраны көрсетіледі");
   } else if (action === "internet") {
     msg.on = internetOff; msg.hosts = null;  // жабық болса — ашамыз, ашық болса — жабамыз
+  } else if (action === "forget") {
+    // тек өшірулі компьютерлер (қосулысы бірден қайта тіркеледі)
+    const cand = pcs.filter(p => !p.online && !p.sys && (!hosts || hosts.includes(p.host)));
+    if (!cand.length) { toast(hosts ? "Белгіленгендердің ішінде өшірулі компьютер жоқ" : "Тізімде өшірулі компьютер жоқ"); return; }
+    if (!(await confirmAsk(`${cand.length} өшірулі компьютер тізімнен өшірілсін бе? Кейін қосылса, тізімге өзі қайта шығады.`))) return;
+    msg.hosts = cand.map(p => p.host);
   } else if (action === "shutdown" || action === "restart" || action === "logoff") {
     const q = { shutdown: "өшірілсін бе", restart: "қайта қосылсын ба", logoff: "жүйеден шығарылсын ба (сақталмаған жұмыс жоғалады)" };
     if (!(await confirmAsk(`${who} ${q[action]}?`))) return;
@@ -606,6 +613,7 @@ start();
     "✅": "M5 12l4 4 10-10", "✖": "M6 6l12 12 M18 6L6 18", "🧩": "M5 5h6v6H5z M13 5h6v6h-6z M5 13h6v6H5z M16 13v6 M13 16h6",
     "⚡": "M13 2L4 14h7l-1 8 9-12h-7z", "↩": "M14 4h5v16h-5 M10 8l-4 4 4 4 M6 12h10", "🔄": "M20 12a8 8 0 1 1-2.3-5.7 M20 4v5h-5",
     "🔌": "M12 3v8 M6.3 7a8 8 0 1 0 11.4 0", "📜": "M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4",
+    "🗑": "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6",
     "▦": "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z",
     "✥": "M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3",
     "⏰": "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M12 9v4l2 2 M4 5l3-2.5 M20 5l-3-2.5"
